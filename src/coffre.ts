@@ -299,6 +299,64 @@ export class Session {
     return lignes.length
   }
 
+  /**
+   * Restauration d'un export chiffré : chaque élément garde son identifiant. Un élément déjà
+   * présent est remplacé (son ancienne version part dans l'historique).
+   */
+  async restaurerExport(lot: { id: string; type: TypeElement; contenu: Contenu; archive: boolean; corbeille_le: string | null }[]): Promise<number> {
+    let n = 0
+    for (const e of lot) {
+      const existant = this.element(e.id)
+      if (existant && existant.type !== e.type) continue
+      if (existant && JSON.stringify(existant.contenu) === JSON.stringify(e.contenu)) {
+        if (existant.archive === e.archive && existant.corbeille_le === e.corbeille_le) continue
+      } else {
+        await this.enregistrerBrut(e.id, e.type, e.contenu)
+      }
+      if (e.archive || e.corbeille_le || existant?.archive || existant?.corbeille_le) {
+        await this.modifierEtat(e.id, (l) => ({ ...l, archive: e.archive, corbeille_le: e.corbeille_le }))
+      }
+      n++
+    }
+    return n
+  }
+
+  /** Enregistre un contenu tel quel (sans recalculer la date de changement du mot de passe). */
+  private async enregistrerBrut(id: string, type: TypeElement, contenu: Contenu): Promise<void> {
+    const cle = this.exigerCle()
+    const maintenant = new Date().toISOString()
+    const c = await chiffrerJson(cle, contenu, AAD.element(id, type))
+    const attente = this.synchro !== null
+    let l!: ElementLocal
+    await this.local.modifierElement(id, (p) => {
+      l = {
+        id,
+        type,
+        contenu: c.ct,
+        iv: c.iv,
+        version: p?.version ?? 1,
+        cree_le: p?.cree_le ?? maintenant,
+        modifie_le: maintenant,
+        archive: p?.archive ?? false,
+        corbeille_le: p?.corbeille_le ?? null,
+        supprime: false,
+        en_attente: attente,
+        version_base: p ? p.version_base : null,
+        jeton: crypto.randomUUID(),
+      }
+      const h: HistoriqueLocal[] = p?.contenu
+        ? [{ id: crypto.randomUUID(), element_id: id, contenu: p.contenu, iv: p.iv, cree_le: p.modifie_le, en_attente: attente }]
+        : []
+      return { e: l, h }
+    })
+    const ouvert = this.ouvrir(l, structuredClone(contenu))
+    const i = this.elements.findIndex((x) => x.id === id)
+    if (i >= 0) this.elements[i] = ouvert
+    else this.elements.push(ouvert)
+    this.signaler()
+    this.synchroDiscrete()
+  }
+
   private async modifierEtat(id: string, f: (l: ElementLocal) => ElementLocal): Promise<void> {
     let n: ElementLocal | null = null
     await this.local.modifierElement(id, (l) => {
