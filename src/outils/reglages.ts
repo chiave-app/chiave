@@ -22,7 +22,7 @@ export function lireReglages(): Reglages {
     const v = { ...REGLAGES_DEFAUT, ...r }
     // Garde-fous : des valeurs absurdes ne doivent pas désactiver le verrouillage.
     if (!(v.delaiVerrouMin >= 1 && v.delaiVerrouMin <= 60)) v.delaiVerrouMin = REGLAGES_DEFAUT.delaiVerrouMin
-    if (!(v.delaiPressePapiersS >= 10 && v.delaiPressePapiersS <= 300)) v.delaiPressePapiersS = REGLAGES_DEFAUT.delaiPressePapiersS
+    if (!(v.delaiPressePapiersS >= 10 && v.delaiPressePapiersS <= 120)) v.delaiPressePapiersS = REGLAGES_DEFAUT.delaiPressePapiersS
     if (!['auto', 'clair', 'sombre'].includes(v.theme)) v.theme = 'auto'
     v.verrouArrierePlan = v.verrouArrierePlan !== false
     return v

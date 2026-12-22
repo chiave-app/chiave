@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string }
 
@@ -27,6 +28,8 @@ function csp(supabaseUrl: string): Plugin {
     "base-uri 'none'",
     "form-action 'none'",
     "object-src 'none'",
+    "require-trusted-types-for 'script'",
+    "trusted-types chiave",
   ].join('; ')
   return {
     name: 'chiave-csp',
@@ -42,22 +45,39 @@ function csp(supabaseUrl: string): Plugin {
   }
 }
 
-/** Service worker généré au build : met en cache les fichiers de cette version (hors ligne). */
+/**
+ * Service worker généré après l'écriture des fichiers : liste des fichiers de cette version et
+ * empreinte SHA-256 de chacun. Le service worker refuse de servir un fichier dont l'empreinte ne
+ * correspond pas (cache modifié par un autre script de la même origine, réponse altérée).
+ */
 function serviceWorker(): Plugin {
+  let sortie = 'dist'
   return {
     name: 'chiave-sw',
     apply: 'build',
-    generateBundle(_, bundle) {
-      const fichiers = Object.keys(bundle).filter((f) => !f.endsWith('.map'))
-      const statiques = ['manifest.webmanifest', 'icone.svg', 'icone-192.png', 'icone-512.png', 'apple-touch-icon.png']
-      const liste = ['./', ...fichiers.filter((f) => f !== 'index.html'), ...statiques]
-      const version = createHash('sha256').update(fichiers.sort().join('|') + pkg.version).digest('hex').slice(0, 12)
+    configResolved(c) {
+      sortie = resolve(c.root, c.build.outDir)
+    },
+    closeBundle() {
+      const fichiers = lister(sortie).filter((f) => !f.endsWith('.map') && f !== 'sw.js')
+      const empreintes: Record<string, string> = {}
+      for (const f of fichiers) {
+        const h = createHash('sha256').update(readFileSync(join(sortie, f))).digest('base64')
+        empreintes[f === 'index.html' ? './' : f] = h
+      }
+      const version = createHash('sha256').update(JSON.stringify(empreintes) + pkg.version).digest('hex').slice(0, 12)
       const code = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8')
         .replace('__VERSION_SW__', version)
-        .replace('__FICHIERS__', JSON.stringify(liste))
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: code })
+        .replace('__EMPREINTES__', JSON.stringify(empreintes))
+      writeFileSync(join(sortie, 'sw.js'), code)
     },
   }
+}
+
+function lister(dossier: string, prefixe = ''): string[] {
+  return readdirSync(join(dossier, prefixe), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? lister(dossier, join(prefixe, e.name)) : [join(prefixe, e.name).split(sep).join('/')],
+  )
 }
 
 export default defineConfig(({ mode }) => {

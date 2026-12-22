@@ -20,7 +20,7 @@ Quatre notions de sécurité, chacune avec l'idée, l'analogie, le piège à év
 
 **L'IV.** Chaque chiffrement utilise un nombre aléatoire de 12 octets (IV, *initialization vector*), stocké à côté du chiffré. Réutiliser un IV avec la même clé casse AES-GCM : c'est la règle d'or. Chiave en tire un nouveau à chaque enregistrement avec `crypto.getRandomValues`.
 
-**Les données associées (AAD).** On peut « attacher » au chiffré un texte qui n'est pas chiffré mais qui est vérifié : ici, `chiave/v1/element/<identifiant>/<type>`. Résultat : le serveur ne peut pas copier le chiffré de l'élément « Banque » à la place de l'élément « Forum » ; l'étiquette ne correspondrait plus.
+**Les données associées (AAD).** On peut « attacher » au chiffré un texte qui n'est pas chiffré mais qui est vérifié : ici, `chiave/v2/element/<identifiant>/<type>/<version>`. Résultat : le serveur ne peut pas copier le chiffré de l'élément « Banque » à la place de l'élément « Forum », ni resservir la version 3 en la présentant comme la version 5 ; l'étiquette ne correspondrait plus.
 
 **Le piège.** AES-CBC sans contrôle d'intégrité, ou un IV fixe « pour simplifier ».
 
@@ -56,5 +56,13 @@ Quatre notions de sécurité, chacune avec l'idée, l'analogie, le piège à év
 ## Bonus : synchroniser sans serveur qui comprend
 
 Le serveur ne peut pas fusionner deux versions d'un élément : il ne les lit pas. Chiave utilise donc des **numéros de version** : un appareil n'écrase un élément que si le serveur a toujours la version de départ. Sinon, c'est un conflit : la version la plus récente gagne, l'autre part dans l'historique, rien n'est perdu.
+
+Ces numéros servent aussi de protection. Un appareil refuse toute version plus petite ou égale à celle qu'il a déjà, et le numéro est attaché au chiffré : le serveur ne peut pas « remonter le temps ». Même principe pour l'enveloppe des clés : un compteur qui ne fait que monter, retenu par chaque appareil, et un « manifeste » chiffré qui atteste ensemble du compteur, des sels, des réglages et des deux enveloppes.
+
+## Bonus 2 : la rotation
+
+Changer le mot de passe maître ne change pas la clé du coffre : c'est rapide, mais quelqu'un qui aurait copié l'ancienne enveloppe et connaîtrait l'ancien mot de passe pourrait encore ouvrir les nouvelles données. La rotation règle ce cas : une nouvelle clé aléatoire, tous les éléments chiffrés de nouveau, l'historique effacé (il était chiffré avec l'ancienne clé), un nouveau kit. C'est plus long, donc réservé au cas où on soupçonne une fuite.
+
+**Dans le code :** `src/crypto/cles_coffre.ts` (`rotationCoffre`, `controlerVerificateur`) et `src/coffre.ts` (`rotation`).
 
 **Dans le code :** `src/donnees/synchro.ts` et les tests `tests/unit/synchro.test.ts`.

@@ -126,6 +126,30 @@ export class App {
 
   private brancherSession() {
     this.session?.ecouter(() => this.majEtatSynchro())
+    this.session?.surEvenement((e) => {
+      if (e === 'coffre-conflit') {
+        toast('Le coffre a été modifié sur un autre appareil : votre dernier changement de mot de passe maître ou de kit n’a pas été appliqué. Refaites-le si besoin.', 'alerte', 9000)
+      } else if (e === 'cle-changee') {
+        this.verrouiller('silencieux')
+        vider(this.racine)
+        void this.aller({ nom: 'deverrouillage' })
+        toast('La clé du coffre a été renouvelée sur un autre appareil : déverrouillez de nouveau.', 'alerte', 9000)
+      } else if (e === 'coffre-restaure') {
+        toast('La version du coffre reçue du serveur était invalide : la dernière version valide a été remise en place.', 'alerte', 9000)
+      }
+    })
+  }
+
+  /** Verrouillage automatique sans passer par la liste (écran du kit juste après la création). */
+  demarrerVerrou(): void {
+    this.verrou.demarrer()
+  }
+
+  /** Mémorise qu'un kit affiché n'a pas encore été confirmé (verrouillage pendant l'affichage). */
+  marquerKit(enCours: boolean): void {
+    const cle = `chiave.kitNonConfirme.${this.session?.idCoffre ?? ''}`
+    if (enCours) localStorage.setItem(cle, '1')
+    else localStorage.removeItem(cle)
   }
 
   async fermerSession(): Promise<void> {
@@ -144,6 +168,9 @@ export class App {
     }
     this.filtres = { texte: '', vue: 'tous', dossier: '', etiquette: '' }
     this.aller({ nom: 'liste' })
+    if (localStorage.getItem(`chiave.kitNonConfirme.${this.session?.idCoffre ?? ''}`)) {
+      toast('Votre dernier kit de secours n’a pas été confirmé : Réglages, « Générer un nouveau kit de secours ».', 'alerte', 9000)
+    }
   }
 
   verrouiller(raison: 'manuel' | 'auto' | 'silencieux' = 'manuel'): void {
@@ -154,6 +181,7 @@ export class App {
     fermerBoites()
     const etaitOuvert = this.session?.ouvert
     this.session?.verrouiller()
+    this.filtres = { texte: '', vue: 'tous', dossier: '', etiquette: '' }
     if (raison === 'silencieux' || !this.session) return
     if (etaitOuvert || this.ecran.nom !== 'deverrouillage') {
       vider(this.racine) // retire tout contenu déchiffré du DOM avant de redessiner
@@ -169,6 +197,7 @@ export class App {
     try {
       const b = await this.session.synchroniser()
       if (b?.conflits) toast(`${b.conflits} conflit(s) résolu(s) : l'autre version est dans l'historique.`)
+      if (b?.rejetes) toast(`${b.rejetes} modification(s) reçue(s) du serveur refusée(s) : données invalides ou anciennes.`, 'alerte', 9000)
     } catch {
       /* état affiché par l'indicateur */
     }

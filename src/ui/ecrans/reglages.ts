@@ -64,7 +64,7 @@ enregistrerEcran('reglages', (app: App) => {
       'Verrouillage',
       choix('Verrouiller après', [1, 2, 5, 10, 15, 30, 60].map((m) => [m, `${m} minute${m > 1 ? 's' : ''} d’inactivité`] as [number, string]), r.delaiVerrouMin, (v) => maj({ delaiVerrouMin: v })),
       h('label', { class: 'case' }, arriere, h('span', { text: 'Verrouiller dès que l’app passe en arrière-plan' })),
-      choix('Vider le presse-papiers après', [15, 30, 60, 90, 120].map((x) => [x, `${x} secondes`] as [number, string]), r.delaiPressePapiersS, (v) => maj({ delaiPressePapiersS: v })),
+      choix('Vider le presse-papiers après', [15, 30, 45, 60, 90, 120].map((x) => [x, `${x} secondes`] as [number, string]), r.delaiPressePapiersS, (v) => maj({ delaiPressePapiersS: v })),
     ),
     section(
       'Apparence',
@@ -80,6 +80,24 @@ enregistrerEcran('reglages', (app: App) => {
         const cle = await s.regenererKit(m)
         app.aller({ nom: 'kit', cle, apres: { nom: 'reglages' } })
       }, { class: 'secondaire large' }, 'imprimer'),
+      bouton('Renouveler la clé du coffre (rotation complète)', async () => {
+        if (!navigator.onLine && s.synchro) return toast('La rotation demande une connexion.', 'alerte')
+        if (!(await confirmer(
+          'Rotation complète',
+          'À faire si vous pensez qu’un appareil ou une sauvegarde a pu être compromis. Une nouvelle clé chiffre de nouveau tous les éléments, l’historique est effacé, l’ancien kit de secours ne marche plus et les autres appareils devront être déverrouillés de nouveau. Le mot de passe maître ne change pas.',
+          'Continuer',
+          true,
+        ))) return
+        const m = await demanderMaitre(app, 'Confirmez votre identité pour renouveler la clé du coffre.')
+        if (!m) return
+        toast('Rotation en cours…')
+        try {
+          const cle = await s.rotation(m)
+          app.aller({ nom: 'kit', cle, apres: { nom: 'reglages' } })
+        } catch {
+          toast('Rotation impossible pour le moment. Rien n’a été modifié ; réessayez en ligne.', 'alerte')
+        }
+      }, { class: 'secondaire large' }, 'sync'),
       h('details', { class: 'avance' },
         h('summary', { text: 'Paramètres de dérivation (avancé)' }),
         h('p', { class: 'note', text: `Actuels : Argon2id, ${kdf.memoireKio / 1024} Mio, ${kdf.iterations} itérations, parallélisme ${kdf.parallelisme}. Plus de mémoire ou d’itérations rend chaque essai plus coûteux pour un attaquant, mais ralentit aussi le déverrouillage sur téléphone.` }),
@@ -245,17 +263,23 @@ enregistrerEcran('import', (app: App) => {
     let d: ReturnType<typeof detecter>
     try {
       d = detecter(texte)
-    } catch (e) {
-      return void zone.replaceChildren(h('p', { class: 'erreur', text: (e as Error).message }))
+    } catch {
+      return void zone.replaceChildren(h('p', { class: 'erreur', text: 'Fichier non reconnu : choisissez un export CSV ou JSON.' }))
     }
     if (d.format === 'bitwarden') {
-      const r = depuisBitwarden(texte)
+      let r: ReturnType<typeof depuisBitwarden>
+      try {
+        r = depuisBitwarden(texte)
+      } catch {
+        return void zone.replaceChildren(h('p', { class: 'erreur', text: 'Export Bitwarden illisible ou chiffré : exportez-le au format JSON non chiffré.' }))
+      }
       return void zone.replaceChildren(
         h('p', { text: `Export Bitwarden : ${r.elements.length} élément(s).` }),
         bouton('Importer', () => terminer(r.elements, r.totpIgnores ? ` ${r.totpIgnores} code(s) TOTP non importé(s) : ils restent dans votre app d’authentification.` : ''), { class: 'principal' }),
       )
     }
     if (d.format === 'chiave') {
+      if (!(await demanderMaitre(app, 'Confirmez votre identité avant de restaurer un export dans ce coffre.'))) return
       const m = await demander('Export Chiave', 'Saisissez le mot de passe de cet export.', { secret: true, libelle: 'Mot de passe d’export' })
       if (m === null) return
       try {
@@ -265,7 +289,8 @@ enregistrerEcran('import', (app: App) => {
         fichier.value = ''
         zone.replaceChildren(h('p', { class: 'ok', text: `Restauration terminée : ${n} élément(s) ajouté(s) ou mis à jour, ${lus.length - n} déjà identique(s).` }))
       } catch (e) {
-        zone.replaceChildren(h('p', { class: 'erreur', text: (e as Error).message }))
+        const incorrect = /incorrect/i.test((e as Error).message)
+        zone.replaceChildren(h('p', { class: 'erreur', text: incorrect ? 'Mot de passe d’export incorrect ou fichier modifié.' : 'Export Chiave illisible ou modifié.' }))
       }
       return
     }
@@ -336,6 +361,7 @@ enregistrerEcran('export', (app: App) => {
   const s = app.session!
   const mdp1 = champSecret({ autocomplete: 'new-password', 'aria-label': 'Mot de passe d’export' })
   const mdp2 = champSecret({ autocomplete: 'new-password', 'aria-label': 'Confirmation' })
+  const jx = jauge(mdp1.input)
   const erreur = h('p', { class: 'erreur', role: 'alert' })
   const chiffre = h(
     'form',
@@ -344,7 +370,9 @@ enregistrerEcran('export', (app: App) => {
         e.preventDefault()
         erreur.textContent = ''
         if (mdp1.input.value.length < 12) return void (erreur.textContent = 'Mot de passe d’export : 12 caractères minimum.')
+        if (!(await jx.acceptable())) return void (erreur.textContent = 'Mot de passe d’export trop faible : il protège tout le coffre si le fichier circule.')
         if (mdp1.input.value !== mdp2.input.value) return void (erreur.textContent = 'Les deux saisies ne correspondent pas.')
+        if (!(await demanderMaitre(app, 'Confirmez votre identité pour exporter le coffre.'))) return
         erreur.textContent = 'Chiffrement…'
         const f = await exporterChiffre(s.elements, mdp1.input.value)
         mdp1.input.value = mdp2.input.value = ''
@@ -356,6 +384,7 @@ enregistrerEcran('export', (app: App) => {
     h('h2', { text: 'Export chiffré (recommandé)' }),
     h('p', { class: 'note', text: 'Fichier JSON protégé par un mot de passe d’export, pour sauvegarder ou restaurer votre coffre (Réglages, Importer).' }),
     h('label', {}, h('span', { text: 'Mot de passe d’export' }), mdp1.racine),
+    jx.racine,
     h('label', {}, h('span', { text: 'Confirmez-le' }), mdp2.racine),
     erreur,
     h('button', { type: 'submit', class: 'principal', text: 'Télécharger l’export chiffré' }),
@@ -367,9 +396,7 @@ enregistrerEcran('export', (app: App) => {
     h('div', { class: 'avertissement' }, h('p', { text: 'Ce fichier contiendra tous vos mots de passe lisibles par n’importe qui. N’utilisez cette option que pour passer à un autre gestionnaire, puis supprimez le fichier et videz la corbeille de l’ordinateur. Ne l’ouvrez pas dans un tableur.' })),
     bouton('Exporter en clair…', async () => {
       if (!(await confirmer('Export en clair', 'Vos mots de passe seront écrits en clair dans un fichier. Continuer ?', 'Continuer', true))) return
-      const m = await demander('Mot de passe maître', 'Saisissez votre mot de passe maître pour autoriser l’export en clair.', { secret: true, libelle: 'Mot de passe maître' })
-      if (m === null) return
-      if (!(await s.verifierMotDePasse(m))) return toast('Mot de passe maître incorrect.', 'alerte')
+      if (!(await demanderMaitre(app, 'Saisissez votre mot de passe maître pour autoriser l’export en clair.'))) return
       if (!(await confirmer('Dernière confirmation', 'Le fichier CSV en clair va être téléchargé. Pensez à le supprimer après usage.', 'Télécharger le CSV', true))) return
       telecharger(nomFichier('chiave_export_clair', 'csv'), exporterCsv(s.elements.filter((e) => !e.corbeille_le)), 'text/csv')
     }, { class: 'danger-discret' }),

@@ -78,7 +78,7 @@ async function presse(p) {
 }
 
 before(async () => {
-  serveur = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' })
+  serveur = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' })
   await attendreServeur()
   navigateur = await chromium.launch()
   contexte = await nouveauContexte()
@@ -269,9 +269,17 @@ let exportChiffre = ''
 test('8 · export chiffré, export en clair sous double confirmation', async () => {
   await aller(page, 'Réglages')
   await page.getByRole('button', { name: 'Exporter', exact: true }).click()
+  // Mot de passe d'export trop faible : refusé.
+  await page.getByLabel('Mot de passe d’export').fill('motdepasse12')
+  await page.getByLabel('Confirmation').fill('motdepasse12')
+  await page.getByRole('button', { name: 'Télécharger l’export chiffré' }).click()
+  await page.getByText(/Mot de passe d’export trop faible/).waitFor()
   await page.getByLabel('Mot de passe d’export').fill('TEST export 2026 !')
   await page.getByLabel('Confirmation').fill('TEST export 2026 !')
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Télécharger l’export chiffré' }).click()])
+  await page.getByRole('button', { name: 'Télécharger l’export chiffré' }).click()
+  // Le mot de passe maître est demandé avant tout export.
+  await page.getByRole('textbox', { name: 'Mot de passe maître' }).fill(MDP_DEMO)
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.getByRole('button', { name: 'Valider' }).click()])
   assert.match(dl.suggestedFilename(), /^chiave_sauvegarde_\d\d\.\d\d\.\d\d\.json$/)
   exportChiffre = readFileSync(await dl.path(), 'utf8')
   assert.ok(exportChiffre.includes('chiave-export') && !exportChiffre.includes('Banque Exemple'))
@@ -305,7 +313,8 @@ test('4 · changement du mot de passe maître : ancien refusé, éléments lisib
   await page.getByRole('button', { name: 'Verrouiller le coffre' }).click()
   await page.getByLabel('Mot de passe maître', { exact: true }).fill(MDP_DEMO)
   await page.getByRole('button', { name: 'Déverrouiller' }).click()
-  await page.getByRole('alert').filter({ hasText: 'Mot de passe maître incorrect.' }).or(page.locator('#toasts').getByText('Mot de passe maître incorrect.')).first().waitFor({ timeout: 20000 })
+  // Le message du formulaire (pas un toast resté affiché depuis le test précédent).
+  await page.locator('form .erreur').filter({ hasText: 'Mot de passe maître incorrect.' }).waitFor({ timeout: 20000 })
   await deverrouiller(page, NOUVEAU)
   await page.getByText('331 éléments').waitFor()
 })
@@ -359,6 +368,8 @@ test('8 · restauration identique de l’export chiffré dans un coffre neuf', a
   await aller(page, 'Réglages')
   await page.getByRole('button', { name: 'Importer des mots de passe' }).click()
   await page.getByLabel('Fichier à importer').setInputFiles({ name: 'sauvegarde.json', mimeType: 'application/json', buffer: Buffer.from(exportChiffre) })
+  await page.getByRole('textbox', { name: 'Mot de passe maître' }).fill(MDP_DEMO)
+  await page.getByRole('button', { name: 'Valider' }).click()
   await page.getByLabel('Mot de passe d’export').fill('TEST export 2026 !')
   await page.getByRole('button', { name: 'Valider' }).click()
   await page.getByText(/Restauration terminée : 331 élément/).waitFor({ timeout: 30000 })
@@ -427,6 +438,56 @@ test('10 · hors ligne : l’app s’ouvre et se déverrouille sans réseau', as
   await p.close()
 })
 
+test('rotation complète : nouveau kit, éléments toujours lisibles', async () => {
+  if (!(await page.getByRole('button', { name: 'Verrouiller le coffre' }).count())) await deverrouiller(page)
+  await aller(page, 'Réglages')
+  await page.getByRole('button', { name: /Renouveler la clé du coffre/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Continuer' }).click()
+  await page.getByRole('textbox', { name: 'Mot de passe maître' }).fill(MDP_DEMO)
+  await page.getByRole('button', { name: 'Valider' }).click()
+  await page.getByText('Kit de secours Chiave').waitFor({ timeout: 60000 })
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Continuer' }).click()
+  await page.getByRole('button', { name: 'Verrouiller le coffre' }).click()
+  await deverrouiller(page)
+  await aller(page, 'Coffre')
+  await page.getByText('330 éléments').waitFor()
+})
+
+test('service worker : un fichier modifié dans le cache n’est jamais servi', async () => {
+  // Contexte à part : les erreurs 502 attendues ne doivent pas compter dans le test de la console.
+  const c = await nouveauContexte()
+  const p = await c.newPage()
+  await p.goto(URL_APP)
+  await p.evaluate(() => navigator.serviceWorker.ready)
+  await p.reload() // page contrôlée par le service worker
+  const fichier = await p.evaluate(async () => {
+    const nom = (await caches.keys()).find((k) => k.startsWith('chiave-'))
+    const cache = await caches.open(nom)
+    const req = (await cache.keys()).find((r) => /assets\/index-.*\.js$/.test(r.url))
+    const original = await (await cache.match(req)).text()
+    await cache.put(req, new Response('alert("piégé")', { headers: { 'Content-Type': 'text/javascript' } }))
+    return { url: req.url, nom, longueur: original.length }
+  })
+  // En ligne : le fichier piégé est détecté, retéléchargé et vérifié.
+  const enLigne = await p.evaluate(async (u) => (await fetch(u)).text(), fichier.url)
+  assert.equal(enLigne.length, fichier.longueur)
+  assert.ok(!enLigne.includes('piégé'))
+  // Hors ligne : plutôt une erreur qu'un fichier modifié.
+  await p.evaluate(async ({ url, nom }) => {
+    const cache = await caches.open(nom)
+    await cache.put(url, new Response('alert("piégé")', { headers: { 'Content-Type': 'text/javascript' } }))
+  }, fichier)
+  await c.setOffline(true)
+  const horsLigne = await p.evaluate(async (u) => {
+    const r = await fetch(u)
+    return { statut: r.status, texte: await r.text() }
+  }, fichier.url)
+  assert.equal(horsLigne.statut, 502)
+  assert.ok(!horsLigne.texte.includes('piégé'))
+  await c.close()
+})
+
 test('13 · affichage téléphone et ordinateur, thèmes clair et sombre', async () => {
   for (const [nom, vp] of [
     ['telephone', { width: 390, height: 844 }],
@@ -459,23 +520,41 @@ test('5 · CSP active et aucune requête vers un domaine non prévu', async () =
   assert.match(csp, /default-src 'none'/)
   assert.match(csp, /script-src 'self' 'wasm-unsafe-eval'/)
   // Un script injecté est bloqué par la CSP.
-  const bloque = await p.evaluate(
-    () =>
-      new Promise((ok) => {
-        document.addEventListener('securitypolicyviolation', () => ok(true), { once: true })
-        const s = document.createElement('script')
-        s.textContent = 'window.__pirate = 1'
-        document.body.append(s)
-        setTimeout(() => ok(window.__pirate !== 1), 500)
-      }),
-  )
-  assert.equal(bloque, true)
+  assert.match(csp, /require-trusted-types-for 'script'/)
+  const bloque = await p.evaluate(() => {
+    const essais = {}
+    // Trusted Types : insérer du HTML ou un script à partir d'une chaîne est refusé par le navigateur.
+    try {
+      document.createElement('div').innerHTML = '<img src=x onerror="window.__pirate=1">'
+      essais.innerHTML = 'accepté'
+    } catch {
+      essais.innerHTML = 'refusé'
+    }
+    try {
+      const s = document.createElement('script')
+      s.textContent = 'window.__pirate = 1'
+      document.body.append(s)
+      essais.script = 'accepté'
+    } catch {
+      essais.script = 'refusé'
+    }
+    // Une autre politique que « chiave » ne peut pas être créée.
+    try {
+      window.trustedTypes.createPolicy('pirate', { createHTML: (x) => x })
+      essais.politique = 'acceptée'
+    } catch {
+      essais.politique = 'refusée'
+    }
+    essais.execute = window.__pirate === 1
+    return essais
+  })
+  assert.deepEqual(bloque, { innerHTML: 'refusé', script: 'refusé', politique: 'refusée', execute: false })
   await demoPrete(p)
   await aller(p, 'Santé')
   await p.getByText('Mots de passe faibles').waitFor()
   assert.deepEqual([...domaines], [`localhost:${PORT}`])
   await c.close()
-  erreurs.splice(0, erreurs.length, ...erreurs.filter((e) => !e.includes('Content Security Policy')))
+  erreurs.splice(0, erreurs.length, ...erreurs.filter((e) => !e.includes('Content Security Policy') && !/Trusted|trusted-types/.test(e)))
 })
 
 test('13 · aucune erreur ni avertissement dans la console', () => {

@@ -1,14 +1,15 @@
 // Création du coffre, kit de secours, déverrouillage et récupération.
 
 import { enregistrerEcran, type App } from '../app'
-import { MotDePasseIncorrect } from '../../crypto/cles_coffre'
+import { CoffreAltere, MotDePasseIncorrect } from '../../crypto/cles_coffre'
+import { VersionAmbigue } from '../../coffre'
 import { effacer } from '../../crypto/encodage'
 import { formaterCleSecours, lireCleSecours, CleSecoursInvalide } from '../../crypto/secours'
 import { chargerForce } from '../../outils/force'
 import { genererPhrase } from '../../outils/generateur'
 import { MOT_DE_PASSE_DEMO, elementsDemo } from '../../outils/demo'
 import { attenteRestante, enregistrerEchec, reinitialiserEchecs } from '../../outils/temporisation'
-import { bouton, h, icone, toast } from '../dom'
+import { bouton, confirmer, h, icone, toast } from '../dom'
 import { champSecret, jauge } from '../composants'
 
 function attente(message: string): HTMLElement {
@@ -109,11 +110,15 @@ enregistrerEcran('creation', (app: App) => {
 enregistrerEcran('kit', async (app: App, e) => {
   const texte = await formaterCleSecours(e.cle)
   effacer(e.cle)
+  // Le coffre est ouvert et la clé de secours affichée : verrouillage automatique actif ici aussi.
+  app.demarrerVerrou()
+  app.marquerKit(true)
   const groupes = texte.split('-')
   const coche = h('input', { type: 'checkbox' })
   const continuer = h('button', { type: 'button', class: 'principal large', text: 'Continuer', disabled: true })
   coche.addEventListener('change', () => (continuer.disabled = !coche.checked))
   continuer.addEventListener('click', () => {
+    app.marquerKit(false)
     if (e.apres.nom === 'liste') app.apresDeverrouillage()
     else app.aller(e.apres)
   })
@@ -174,8 +179,9 @@ enregistrerEcran('deverrouillage', (app: App) => {
     erreur.textContent = ''
     envoyer.disabled = true
     zone.replaceChildren(attente('Ouverture du coffre…'))
+    const mdp = s.input.value
     try {
-      await app.session!.deverrouiller(s.input.value)
+      await app.session!.deverrouiller(mdp)
       s.input.value = ''
       reinitialiserEchecs(id)
       if (app.session!.illisibles) toast(`${app.session!.illisibles} élément(s) illisible(s) ignoré(s) : données modifiées ou corrompues.`, 'alerte')
@@ -183,6 +189,31 @@ enregistrerEcran('deverrouillage', (app: App) => {
     } catch (err) {
       s.input.value = ''
       zone.replaceChildren()
+      if (err instanceof VersionAmbigue) {
+        reinitialiserEchecs(id)
+        const remettre = await confirmer(
+          'Version du coffre inattendue',
+          'Ce mot de passe ouvre la version précédente de votre coffre, mais pas celle reçue du serveur. Si vous avez changé le mot de passe maître sur un autre appareil, annulez et utilisez le nouveau. Sinon, la version reçue est suspecte : remettez la version précédente.',
+          'Remettre la version précédente',
+        )
+        if (remettre) {
+          try {
+            await app.session!.restaurerVersionValide(mdp)
+            app.apresDeverrouillage()
+            return
+          } catch {
+            erreur.textContent = 'Remise en place impossible. Réessayez en ligne.'
+          }
+        } else erreur.textContent = 'Utilisez le mot de passe maître choisi sur l’autre appareil.'
+        envoyer.disabled = false
+        s.input.focus()
+        return
+      }
+      if (err instanceof CoffreAltere) {
+        erreur.textContent = 'La version du coffre reçue est invalide ou ancienne, et aucune version valide n’est connue sur cet appareil. Ne saisissez pas de nouvelles données ; vérifiez votre compte.'
+        envoyer.disabled = false
+        return
+      }
       if (err instanceof MotDePasseIncorrect) {
         const n = enregistrerEchec(id)
         erreur.textContent = 'Mot de passe maître incorrect.' + (n ? ` Attendez ${n} s.` : '')
@@ -245,7 +276,6 @@ enregistrerEcran('secours', (app: App) => {
     zone.replaceChildren(attente('Ouverture du coffre…'))
     try {
       await app.session!.recupererParSecours(octets, s1.input.value)
-      effacer(octets)
       s1.input.value = s2.input.value = cle.value = ''
       reinitialiserEchecs(app.session!.idCoffre)
       toast('Coffre rouvert. Nouveau mot de passe maître enregistré.')
@@ -254,6 +284,8 @@ enregistrerEcran('secours', (app: App) => {
       erreur.textContent = 'Clé de secours refusée (ancien kit ou autre coffre).'
       envoyer.disabled = false
       zone.replaceChildren()
+    } finally {
+      effacer(octets)
     }
   }
   return h(

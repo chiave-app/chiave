@@ -39,7 +39,8 @@ Nouvelle table `appareils` (une ligne par appareil enrôlé) :
 | `user_id` | uuid | oui | Propriétaire (RLS). |
 | `credential_id` | text | oui | Identifiant de la passkey (public par nature). |
 | `sel_prf` | text | oui | Sel de 32 octets passé à PRF. |
-| `cle_app` / `iv_app` | text | non (chiffré) | Enveloppe de la clé du coffre, AAD `chiave/v1/enveloppe/appareil/<id>`. |
+| `cle_app` / `iv_app` | text | non (chiffré) | Enveloppe de la clé du coffre, AAD `chiave/v2/enveloppe/appareil/<id>/<id_cle>`. |
+| `id_cle` | uuid | oui | Clé du coffre enveloppée ; une rotation rend l'enveloppe caduque (réenrôlement au déverrouillage suivant). |
 | `nom` | text | non (chiffré par la clé du coffre) | « iPhone de Franck ». |
 | `cree_le`, `dernier_usage` | timestamptz | oui | Gestion et révocation. |
 
@@ -80,7 +81,7 @@ Chaque fichier est chiffré dans le navigateur avec une **clé de fichier** alé
 
 ### 3.2 Modèle de données
 
-Table `pieces` : `id`, `user_id`, `element_id`, `cle_fichier` + `iv_cle` (enveloppe, AAD `chiave/v1/piece/<id>`), `meta` + `iv_meta` (nom, type MIME, taille, chiffrés), `taille_chiffree` (en clair, pour le quota), dates, `corbeille_le`.
+Table `pieces` : `id`, `user_id`, `element_id`, `id_cle`, `version`, `cle_fichier` + `iv_cle` (enveloppe, AAD `chiave/v2/piece/<id>/<version>`), `meta` + `iv_meta` (nom, type MIME, taille, état corbeille, chiffrés et complétés par paliers), `taille_chiffree` (en clair, pour le quota), dates. Mêmes règles que les éléments depuis la revue de sécurité : clé `(user_id, id)`, version croissante imposée par le serveur, état dans le chiffré, pierre tombale chiffrée. La rotation rechiffre seulement les clés de fichier, pas les fichiers.
 Objet Storage : chemin `<user_id>/<id>`, contenu chiffré par morceaux de 1 Mio (IV dérivé du numéro de morceau + AAD avec l'index) pour supporter les gros fichiers sans tout charger en mémoire.
 
 ### 3.3 Règles

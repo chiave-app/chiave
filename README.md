@@ -101,7 +101,8 @@ Ces étapes sont à faire par Franck : elles demandent ses identifiants. Aucune 
 3. **Authentication > Sign In / Providers > Email** : laisser l'e-mail activé ; désactiver **Allow new users to sign up** (personne d'autre ne peut créer de compte).
 4. **Authentication > Users > Add user > Create new user** : votre adresse et un mot de passe de connexion (différent du futur mot de passe maître), cocher **Auto Confirm User**.
 5. **Authentication > Multi-Factor** : vérifier que **TOTP** est activé.
-6. **Project Settings > API** : copier l'**URL du projet** et la clé **anon public**. Ce sont des valeurs publiques. Ne jamais copier la clé `service_role`, ni la coller nulle part.
+6. **Authentication > Rate Limits** : garder les limites par défaut, sans les augmenter (elles freinent les essais de connexion et de code MFA).
+7. **Project Settings > API** : copier l'**URL du projet** et la clé **anon public**. Ce sont des valeurs publiques. Ne jamais copier la clé `service_role`, ni la coller nulle part.
 
 ### 2. Valeurs publiques dans GitHub
 
