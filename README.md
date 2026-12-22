@@ -94,6 +94,15 @@ Règle des tests : uniquement des valeurs fictives, préfixées `TEST` quand ell
 
 Ces étapes sont à faire par Franck : elles demandent ses identifiants. Aucune ne demande de donner un mot de passe ou une clé secrète à Claude.
 
+### 0. Organisation GitHub réservée à Chiave
+
+Le navigateur cloisonne les données par « origine » (le nom de domaine). Tous les sites Pages d'un même compte, `franckscom.github.io/…`, partagent la même. Chiave est donc publié depuis une organisation qui ne publie rien d'autre : son adresse `https://<organisation>.github.io/chiave/` lui est réservée (constat I1 de la revue de sécurité).
+
+1. github.com, avatar > **Your organizations** > **New organization** > offre **Free**. Nom : `chiave-app` (ou un autre s'il est pris), adresse de contact : la vôtre, « My personal account ».
+2. Dans l'organisation : **Settings > Authentication security** > cocher **Require two-factor authentication for everyone**.
+3. Dans le dépôt `franckscom/chiave` : **Settings > General > Danger Zone > Transfer** > nouveau propriétaire : l'organisation, confirmer avec le nom `franckscom/chiave`. GitHub redirige l'ancienne adresse du dépôt.
+4. **Règle à garder :** aucun autre dépôt de l'organisation n'active GitHub Pages. Un deuxième site partagerait de nouveau l'origine de Chiave.
+
 ### 1. Projet Supabase
 
 1. Sur supabase.com, dans l'organisation Franckscom : **New project**, nom `chiave`, région **Europe West (Paris) eu-west-3**, mot de passe de base de données généré et rangé hors de Chiave pendant la phase de test.
@@ -106,7 +115,7 @@ Ces étapes sont à faire par Franck : elles demandent ses identifiants. Aucune 
 
 ### 2. Valeurs publiques dans GitHub
 
-Dans le dépôt `franckscom/chiave` : **Settings > Secrets and variables > Actions > Variables > New repository variable**, deux fois :
+Dans le dépôt `<organisation>/chiave` : **Settings > Secrets and variables > Actions > Variables > New repository variable**, deux fois :
 
 | Nom | Valeur |
 | --- | --- |
@@ -116,7 +125,7 @@ Dans le dépôt `franckscom/chiave` : **Settings > Secrets and variables > Actio
 ### 3. Déploiement sur GitHub Pages (après validation)
 
 1. **Settings > Pages > Build and deployment > Source : GitHub Actions**.
-2. Fusionner la pull request dans `main` : le workflow « Déploiement » construit et publie l'app sur `https://franckscom.github.io/chiave/`.
+2. Fusionner la pull request dans `main` : le workflow « Déploiement » construit et publie l'app sur `https://<organisation>.github.io/chiave/`.
 3. Protection de `main` conseillée : **Settings > Rules > Rulesets > New branch ruleset**, cible `main`, cocher **Require a pull request before merging** et **Require status checks to pass** (choisir « tests »), **Block force pushes**.
 
 ### 4. Installer l'app
@@ -137,7 +146,7 @@ Chaque nuit, un workflow copie les trois tables (chiffrées) dans un **dépôt G
 
 ### Mettre en place (une fois)
 
-1. Créer un dépôt **privé** `franckscom/chiave-sauvegardes` (sans README).
+1. Créer dans l'organisation un dépôt **privé** `chiave-sauvegardes` (sans README, sans Pages).
 2. Y ajouter le fichier `.github/workflows/sauvegarde.yml` avec le contenu de `sauvegarde/workflow_sauvegarde.yml`.
 3. Dans Supabase : bouton **Connect** en haut du projet, onglet **Connection string**, méthode **Session pooler** (compatible avec GitHub). Copier la chaîne et y remplacer `[YOUR-PASSWORD]` par le mot de passe de la base.
 4. Dans le dépôt privé : **Settings > Secrets and variables > Actions > New repository secret**, nom `CHIAVE_DB_URL`, valeur : la chaîne de l'étape 3.
@@ -149,7 +158,7 @@ Si le workflow échoue avec « server version mismatch », ajouter dans le dép�
 
 Cas d'usage : projet Supabase perdu ou corrompu. Il faut Postgres client (`psql`) sur l'ordinateur.
 
-1. Créer un nouveau projet Supabase et refaire les étapes 1.2 à 1.6 de la mise en service.
+1. Créer un nouveau projet Supabase et refaire les étapes 1.2 à 1.7 de la mise en service.
 2. Dans **Authentication > Users**, copier l'identifiant (UUID) du compte.
 3. Télécharger depuis le dépôt privé le fichier de sauvegarde voulu.
 4. Lancer, avec la chaîne de connexion du nouveau projet :

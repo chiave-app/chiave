@@ -8,7 +8,7 @@ Revue faite le 22.12.26 par un sous-agent indépendant, qui n'avait pas vu le co
 
 | Constat | Correction | État |
 |---|---|---|
-| **I1** Origine github.io partagée | Le service worker connaît l'empreinte SHA-256 de chaque fichier de la version (calculée au build). Il refuse d'installer une version dont un fichier ne correspond pas, et refuse de servir un fichier modifié dans le cache : il le retélécharge et le vérifie, ou renvoie une erreur hors ligne. Testé dans la recette (cache piégé en ligne et hors ligne). Le vol du jeton Supabase et l'accès au DOM par une autre page de la même origine restent possibles : seule une origine dédiée les supprime. | Atténué, **décision à prendre** |
+| **I1** Origine github.io partagée | Le service worker connaît l'empreinte SHA-256 de chaque fichier de la version (calculée au build). Il refuse d'installer une version dont un fichier ne correspond pas, et refuse de servir un fichier modifié dans le cache : il le retélécharge et le vérifie, ou renvoie une erreur hors ligne. Testé dans la recette (cache piégé en ligne et hors ligne). Décision du 22.12.26 : publication depuis une organisation GitHub réservée à Chiave, donc une origine dédiée. | Corrigé à la mise en service |
 | **I2** Enveloppe remplacée sur la foi de `modifie_le` | L'enveloppe porte un compteur et un identifiant de clé. Le vérificateur chiffré est un manifeste qui authentifie le compteur, l'identifiant, les sels, les paramètres et les deux enveloppes : toute modification est détectée (`CoffreAltere`). Chaque appareil retient le plus grand compteur vu (anti-rejeu) et la dernière enveloppe valide. Une ligne invalide est remplacée par la dernière valide ; une ancienne enveloppe valide fait l'objet d'une question claire à l'utilisateur. Côté serveur : mise à jour conditionnelle sur le compteur et déclencheur qui refuse un compteur décroissant. Deux appareils qui changent l'enveloppe en même temps : le premier gagne, l'autre est averti. | Corrigé |
 | **I3** Pas de rotation de clé | « Renouveler la clé du coffre » dans Réglages : nouvelle clé, tous les éléments chiffrés de nouveau, historique effacé, nouveau kit, ancien kit inutilisable. Les autres appareils se verrouillent et migrent leurs éléments en attente au déverrouillage suivant. | Corrigé |
 | **I4** Retour en arrière d'un élément, état non authentifié | La version fait partie des données authentifiées du chiffré (`chiave/v2/element/<id>/<type>/<version>`) : une ancienne version ne peut pas être présentée comme récente. Une version reçue n'est acceptée que si elle est plus grande que la version locale. Archivage, corbeille et suppression sont dans le contenu chiffré ; une pierre tombale est un chiffré authentifié, vérifiée avant d'effacer quoi que ce soit (mise de côté si le coffre est verrouillé). Le serveur refuse aussi une version décroissante. | Corrigé |
@@ -43,12 +43,11 @@ Revue faite le 22.12.26 par un sous-agent indépendant, qui n'avait pas vu le co
 - Sauvegarde puis restauration : données identiques.
 - `npm audit --omit=dev` : 0 vulnérabilité.
 
-## Décision à prendre : I1
+## Décision sur I1 (22.12.26)
 
-Sur `franckscom.github.io/chiave/`, Chiave partage son origine avec tous les autres sites Pages du compte. Les empreintes du service worker empêchent qu'un fichier modifié soit exécuté, mais une faille dans un autre site du compte pourrait encore lire le jeton de session Supabase ou piloter une fenêtre de Chiave. Le contenu du coffre reste chiffré et le mot de passe maître n'est jamais stocké, mais un script piloté peut lire ce qui est affiché quand le coffre est ouvert.
+Sur `franckscom.github.io/chiave/`, Chiave aurait partagé son origine avec les autres sites Pages du compte : une faille dans l'un d'eux aurait pu lire le jeton de session Supabase ou piloter une fenêtre de Chiave ouverte.
 
-La correction complète est une origine dédiée : un sous-domaine personnel (par exemple `chiave.<ton-domaine>`) pointé vers GitHub Pages, réservé à Chiave.
-
+Option retenue par Franck : une **organisation GitHub gratuite réservée à Chiave**. L'app est servie depuis `https://<organisation>.github.io/chiave/`, une origine qu'aucun autre site ne partage. Règle : aucun autre dépôt de l'organisation n'active Pages. Les empreintes du service worker restent en place comme seconde protection.
 
 ---
 
