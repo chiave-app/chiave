@@ -5,6 +5,10 @@ import type { ParametresKdf } from '../crypto/crypto'
 /** Ligne de la table `coffre` : ne contient que du chiffré, des sels et des paramètres publics. */
 export interface LigneCoffre {
   user_id: string
+  /** Numéro de version de l'enveloppe : augmente à chaque changement (authentifié par le vérificateur). */
+  compteur: number
+  /** Identifiant public de la clé du coffre : change seulement lors d'une rotation complète. */
+  id_cle: string
   sel: string
   kdf: ParametresKdf
   cle_mm: string
@@ -25,21 +29,34 @@ export type TypeElement = (typeof TYPES)[number]
 export interface LigneElement {
   id: string
   type: TypeElement
+  /** Clé du coffre utilisée (voir LigneCoffre.id_cle). */
+  id_cle: string
   contenu: string
   iv: string
+  /** Version : fait partie des données associées du chiffré, donc impossible à falsifier. */
   version: number
   cree_le: string
   modifie_le: string
+  supprime: boolean
+  maj_serveur?: string
+}
+
+/**
+ * Ce qui est chiffré dans chaque ligne d'élément. L'état (archivé, corbeille, supprimé) est
+ * chiffré lui aussi : le serveur ne peut ni l'imposer ni le lire.
+ */
+export interface Charge {
+  contenu: Contenu | null
   archive: boolean
   corbeille_le: string | null
   supprime: boolean
-  maj_serveur?: string
 }
 
 /** Ligne de la table `historique` : une ancienne version chiffrée d'un élément. */
 export interface LigneHistorique {
   id: string
   element_id: string
+  version: number
   contenu: string
   iv: string
   cree_le: string
@@ -145,4 +162,34 @@ export function contenuVide(): Contenu {
 /** Le mot de passe d'un élément, s'il en a un (identifiant et Wi-Fi). */
 export function motDePasseDe(e: { type: TypeElement; contenu: Contenu }): string {
   return e.type === 'identifiant' || e.type === 'wifi' ? e.contenu.valeurs.motDePasse ?? '' : ''
+}
+
+/** Vrai si `c` a la forme d'un contenu (données importées ou restaurées, donc non fiables). */
+export function estContenu(c: unknown): c is Contenu {
+  if (!c || typeof c !== 'object') return false
+  const x = c as Record<string, unknown>
+  return typeof x.titre === 'string' && (x.valeurs === undefined || (typeof x.valeurs === 'object' && x.valeurs !== null))
+}
+
+/** Remet un contenu non fiable dans une forme sûre (types attendus, chaînes seulement). */
+export function normaliserContenu(c: Contenu): Contenu {
+  const texte = (v: unknown) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : String(v))
+  const liste = (v: unknown) => (Array.isArray(v) ? v.map(texte).filter(Boolean) : [])
+  const valeurs: Record<string, string> = {}
+  for (const [k, v] of Object.entries((c.valeurs ?? {}) as Record<string, unknown>)) valeurs[texte(k)] = texte(v)
+  const perso = Array.isArray(c.perso)
+    ? c.perso.filter((p) => p && typeof p === 'object').map((p) => ({ nom: texte(p.nom), valeur: texte(p.valeur), masque: p.masque === true }))
+    : []
+  const r: Contenu = {
+    titre: texte(c.titre),
+    favori: c.favori === true,
+    dossier: texte(c.dossier),
+    etiquettes: liste(c.etiquettes),
+    notes: texte(c.notes),
+    urls: liste(c.urls),
+    valeurs,
+    perso,
+  }
+  if (typeof c.mdpChangeLe === 'string') r.mdpChangeLe = c.mdpChangeLe
+  return r
 }

@@ -26,12 +26,12 @@ do \$\$ begin
   end if;
   if (select count(*) from restauration.coffre) <> 1 then raise exception 'La sauvegarde doit contenir exactement un coffre'; end if;
 end \$\$;
-insert into public.coffre (user_id, sel, kdf, cle_mm, iv_mm, sel_secours, cle_secours, iv_secours, verificateur, iv_verif, cree_le, modifie_le)
-  select '$COMPTE', sel, kdf, cle_mm, iv_mm, sel_secours, cle_secours, iv_secours, verificateur, iv_verif, cree_le, modifie_le from restauration.coffre;
-insert into public.elements (id, user_id, type, contenu, iv, version, cree_le, modifie_le, archive, corbeille_le, supprime)
-  select id, '$COMPTE', type, contenu, iv, version, cree_le, modifie_le, archive, corbeille_le, supprime from restauration.elements;
-insert into public.historique (id, element_id, user_id, contenu, iv, cree_le)
-  select id, element_id, '$COMPTE', contenu, iv, cree_le from restauration.historique;
+insert into public.coffre (user_id, compteur, id_cle, sel, kdf, cle_mm, iv_mm, sel_secours, cle_secours, iv_secours, verificateur, iv_verif, cree_le, modifie_le)
+  select '$COMPTE', compteur, id_cle, sel, kdf, cle_mm, iv_mm, sel_secours, cle_secours, iv_secours, verificateur, iv_verif, cree_le, modifie_le from restauration.coffre;
+insert into public.elements (id, user_id, type, id_cle, contenu, iv, version, cree_le, modifie_le, supprime)
+  select id, '$COMPTE', type, id_cle, contenu, iv, version, cree_le, modifie_le, supprime from restauration.elements;
+insert into public.historique (id, element_id, user_id, version, contenu, iv, cree_le)
+  select id, element_id, '$COMPTE', version, contenu, iv, cree_le from restauration.historique;
 \\o /dev/stderr
 select (select count(*) from public.elements where user_id = '$COMPTE') as elements_restaures,
        (select count(*) from public.historique where user_id = '$COMPTE') as versions_restaurees;

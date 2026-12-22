@@ -21,7 +21,7 @@ export function sb(): SupabaseClient {
   return client
 }
 
-const COLONNES_ELEMENT = 'id,type,contenu,iv,version,cree_le,modifie_le,archive,corbeille_le,supprime,maj_serveur'
+const COLONNES_ELEMENT = 'id,type,id_cle,contenu,iv,version,cree_le,modifie_le,supprime,maj_serveur'
 
 function estReseau(e: unknown): boolean {
   const m = String((e as { message?: string })?.message ?? e)
@@ -52,22 +52,45 @@ export class DistantSupabase implements Distant {
     return (d as LigneCoffre | null) ?? null
   }
 
-  async ecrireCoffre(l: LigneCoffre): Promise<void> {
-    await appel(() => sb().from('coffre').upsert({ ...l, user_id: this.userId }))
+  private ligneCoffre(l: LigneCoffre) {
+    const { maj_serveur: _m, ...reste } = l as LigneCoffre & { maj_serveur?: string }
+    return { ...reste, user_id: this.userId }
   }
 
+  async creerCoffre(l: LigneCoffre): Promise<'ok' | 'conflit'> {
+    const r = await this.essai(() => sb().from('coffre').insert(this.ligneCoffre(l)))
+    return r
+  }
+
+  async majCoffre(l: LigneCoffre, compteurAttendu: number): Promise<'ok' | 'conflit'> {
+    // Conditionnelle : si un autre appareil a changé le coffre entre-temps, rien n'est écrit.
+    const d = await appel(() =>
+      sb().from('coffre').update(this.ligneCoffre(l)).eq('user_id', this.userId).eq('compteur', compteurAttendu).select('user_id'),
+    )
+    return (d as unknown[]).length === 1 ? 'ok' : 'conflit'
+  }
+
+  /**
+   * Lecture par curseur (maj_serveur, id) et non par décalage : une ligne modifiée pendant la
+   * lecture ne fait pas sauter les suivantes.
+   */
   async elementsDepuis(depuis: string | null): Promise<LigneElement[]> {
     const tout: LigneElement[] = []
     const page = 500
-    for (let debut = 0; ; debut += page) {
+    let curseur: { m: string; id: string } | null = null
+    for (;;) {
+      const c = curseur
       const d = await appel(() => {
         let q = sb().from('elements').select(COLONNES_ELEMENT).order('maj_serveur').order('id')
-        if (depuis) q = q.gte('maj_serveur', depuis)
-        return q.range(debut, debut + page - 1)
+        if (c) q = q.or(`maj_serveur.gt."${c.m}",and(maj_serveur.eq."${c.m}",id.gt.${c.id})`)
+        else if (depuis) q = q.gte('maj_serveur', depuis)
+        return q.limit(page)
       })
-      const lot = (d ?? []) as LigneElement[]
+      const lot = (d ?? []) as unknown as LigneElement[]
       tout.push(...lot)
       if (lot.length < page) return tout
+      const der = lot[lot.length - 1]
+      curseur = { m: der.maj_serveur!, id: der.id }
     }
   }
 
@@ -82,9 +105,10 @@ export class DistantSupabase implements Distant {
     return { ...reste, user_id: this.userId }
   }
 
-  async inserer(l: LigneElement): Promise<'ok' | 'conflit'> {
+  /** Insertion : 'conflit' si la clé existe déjà (code 23505). */
+  private async essai(f: () => PromiseLike<{ error: { message: string; code?: string } | null }>): Promise<'ok' | 'conflit'> {
     try {
-      const r = await sb().from('elements').insert(this.ligne(l))
+      const r = await f()
       if (r.error) {
         if (r.error.code === '23505') return 'conflit'
         if (estReseau(r.error)) throw new HorsLigne()
@@ -97,6 +121,10 @@ export class DistantSupabase implements Distant {
     }
   }
 
+  async inserer(l: LigneElement): Promise<'ok' | 'conflit'> {
+    return this.essai(() => sb().from('elements').insert(this.ligne(l)))
+  }
+
   async mettreAJour(l: LigneElement, versionAttendue: number): Promise<'ok' | 'conflit'> {
     const d = await appel(() =>
       sb().from('elements').update(this.ligne(l)).eq('id', l.id).eq('version', versionAttendue).select('id'),
@@ -105,7 +133,7 @@ export class DistantSupabase implements Distant {
   }
 
   async historique(elementId: string): Promise<LigneHistorique[]> {
-    const d = await appel(() => sb().from('historique').select('id,element_id,contenu,iv,cree_le,maj_serveur').eq('element_id', elementId))
+    const d = await appel(() => sb().from('historique').select('id,element_id,version,contenu,iv,cree_le,maj_serveur').eq('element_id', elementId))
     return (d ?? []) as LigneHistorique[]
   }
 

@@ -6,6 +6,8 @@
 
 create table if not exists public.coffre (
   user_id       uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  compteur      integer not null check (compteur >= 1),
+  id_cle        uuid not null,
   sel           text not null,
   kdf           jsonb not null,
   cle_mm        text not null,
@@ -21,33 +23,36 @@ create table if not exists public.coffre (
 );
 
 create table if not exists public.elements (
-  id            uuid primary key,
+  id            uuid not null,
   user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
   type          text not null check (type in ('identifiant','note','carte','identite','wifi','cle_api')),
+  id_cle        uuid not null,
   contenu       text not null,
   iv            text not null,
   version       integer not null check (version >= 1),
   cree_le       timestamptz not null,
   modifie_le    timestamptz not null,
-  archive       boolean not null default false,
-  corbeille_le  timestamptz,
+  -- Archivé et corbeille sont dans le contenu chiffré ; « supprime » marque une pierre tombale,
+  -- dont le contenu chiffré confirme la suppression (le serveur ne peut pas l'inventer).
   supprime      boolean not null default false,
   maj_serveur   timestamptz not null default now(),
-  -- Une pierre tombale (supprime) ne garde aucun contenu.
-  constraint pierre_tombale_vide check (not supprime or (contenu = '' and iv = ''))
+  -- Clé composée : un identifiant ne peut pas entrer en collision avec celui d'un autre compte.
+  primary key (user_id, id)
 );
 create index if not exists elements_user_maj on public.elements (user_id, maj_serveur);
 
 create table if not exists public.historique (
   id            uuid primary key,
-  element_id    uuid not null references public.elements(id) on delete cascade,
+  element_id    uuid not null,
   user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  version       integer not null check (version >= 1),
   contenu       text not null,
   iv            text not null,
   cree_le       timestamptz not null,
-  maj_serveur   timestamptz not null default now()
+  maj_serveur   timestamptz not null default now(),
+  foreign key (user_id, element_id) references public.elements (user_id, id) on delete cascade
 );
-create index if not exists historique_element on public.historique (element_id);
+create index if not exists historique_element on public.historique (user_id, element_id);
 
 -- 2. Horodatage serveur et propriétaire immuable --------------------------------------------
 -- Ces déclencheurs ne touchent qu'aux dates et à l'identifiant : aucune donnée en clair.
@@ -58,7 +63,8 @@ begin
   if tg_op = 'UPDATE' and new.user_id is distinct from old.user_id then
     raise exception 'user_id immuable';
   end if;
-  new.maj_serveur := now();
+  -- Heure réelle d'écriture (et non de début de transaction) : la lecture incrémentale s'y fie.
+  new.maj_serveur := clock_timestamp();
   return new;
 end $$;
 
@@ -72,12 +78,16 @@ drop trigger if exists horodater on public.historique;
 create trigger horodater before insert or update on public.historique
   for each row execute function public.chiave_horodater();
 
--- Un élément ne change jamais de type (le type fait partie des données associées du chiffré).
+-- Un élément ne change jamais de type (le type fait partie des données associées du chiffré)
+-- et sa version ne fait qu'augmenter.
 create or replace function public.chiave_type_fixe() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if new.type is distinct from old.type or new.id is distinct from old.id then
     raise exception 'type et id immuables';
+  end if;
+  if new.version <= old.version then
+    raise exception 'version décroissante refusée';
   end if;
   return new;
 end $$;
@@ -85,9 +95,23 @@ drop trigger if exists type_fixe on public.elements;
 create trigger type_fixe before update on public.elements
   for each row execute function public.chiave_type_fixe();
 
+-- Le compteur de l'enveloppe du coffre ne fait qu'augmenter (pas de retour en arrière).
+create or replace function public.chiave_compteur_croissant() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.compteur <= old.compteur then
+    raise exception 'compteur du coffre décroissant refusé';
+  end if;
+  return new;
+end $$;
+drop trigger if exists compteur_croissant on public.coffre;
+create trigger compteur_croissant before update on public.coffre
+  for each row execute function public.chiave_compteur_croissant();
+
 -- 3. Droits et RLS ------------------------------------------------------------------------
 
-revoke all on public.coffre, public.elements, public.historique from anon, public;
+-- Supabase accorde par défaut tous les droits aux rôles anon et authenticated : on repart de zéro.
+revoke all on public.coffre, public.elements, public.historique from anon, authenticated, public;
 grant select, insert, update on public.coffre to authenticated;
 grant select, insert, update on public.elements to authenticated;
 grant select, insert, delete on public.historique to authenticated;
@@ -128,6 +152,6 @@ drop policy if exists historique_supprimer on public.historique;
 create policy historique_lire on public.historique for select to authenticated using (public.chiave_proprietaire(user_id));
 create policy historique_creer on public.historique for insert to authenticated with check (
   public.chiave_proprietaire(user_id)
-  and exists (select 1 from public.elements e where e.id = element_id and e.user_id = (select auth.uid()))
+  and exists (select 1 from public.elements e where e.user_id = historique.user_id and e.id = historique.element_id)
 );
 create policy historique_supprimer on public.historique for delete to authenticated using (public.chiave_proprietaire(user_id));

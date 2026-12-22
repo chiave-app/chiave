@@ -14,3 +14,6 @@ end $$;
 grant usage on schema public, auth to anon, authenticated;
 grant execute on function auth.jwt(), auth.uid() to anon, authenticated;
 
+-- Comme Supabase : droits complets accordés par défaut aux rôles de l'API sur les nouvelles tables.
+-- La migration doit les retirer elle-même.
+alter default privileges in schema public grant all on tables to anon, authenticated;

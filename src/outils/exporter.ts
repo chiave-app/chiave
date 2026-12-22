@@ -1,9 +1,9 @@
 // Export chiffré (sauvegarde personnelle, protégée par un mot de passe d'export) et export en clair.
 
-import { AAD, KDF_DEFAUT, TAILLE_SEL, chiffrerJson, dechiffrerJson, deriverKekMaitre, verifierParametres, type ParametresKdf } from '../crypto/crypto'
+import { AAD, KDF_DEFAUT, TAILLE_SEL, chiffrerJson, dechiffrerJson, deriverCleExport, verifierParametres, type ParametresKdf } from '../crypto/crypto'
 import { aleatoire, depuisBase64, versBase64 } from '../crypto/encodage'
 import { ecrireCsv } from './csv'
-import { LIBELLES_TYPES, TYPES, type Contenu, type ElementOuvert, type TypeElement } from '../donnees/types'
+import { LIBELLES_TYPES, TYPES, estContenu, normaliserContenu, type Contenu, type ElementOuvert, type TypeElement } from '../donnees/types'
 
 export interface ElementExporte {
   id: string
@@ -39,23 +39,40 @@ function versExporte(e: ElementOuvert): ElementExporte {
 
 export async function exporterChiffre(elements: ElementOuvert[], motDePasseExport: string): Promise<FichierExport> {
   const sel = aleatoire(TAILLE_SEL)
-  const kek = await deriverKekMaitre(motDePasseExport, sel, KDF_DEFAUT)
+  const kek = await deriverCleExport(motDePasseExport, sel, KDF_DEFAUT)
   const c = await chiffrerJson(kek, { elements: elements.map(versExporte) }, AAD.export)
   return { format: 'chiave-export', version: 1, cree_le: new Date().toISOString(), kdf: KDF_DEFAUT, sel: versBase64(sel), iv: c.iv, donnees: c.ct }
 }
 
 export async function lireExportChiffre(texte: string, motDePasseExport: string): Promise<ElementExporte[]> {
-  const f = JSON.parse(texte) as FichierExport
-  if (f.format !== 'chiave-export' || f.version !== 1) throw new Error("Ce fichier n'est pas un export Chiave.")
+  let f: FichierExport
+  try {
+    f = JSON.parse(texte) as FichierExport
+  } catch {
+    throw new Error("Ce fichier n'est pas un export Chiave.")
+  }
+  if (!f || f.format !== 'chiave-export' || f.version !== 1) throw new Error("Ce fichier n'est pas un export Chiave.")
   verifierParametres(f.kdf)
-  const kek = await deriverKekMaitre(motDePasseExport, depuisBase64(f.sel), f.kdf)
+  const kek = await deriverCleExport(motDePasseExport, depuisBase64(f.sel), f.kdf)
   let d: { elements: ElementExporte[] }
   try {
     d = await dechiffrerJson(kek, { iv: f.iv, ct: f.donnees }, AAD.export)
   } catch {
     throw new Error("Mot de passe d'export incorrect ou fichier modifié.")
   }
-  return d.elements.filter((e) => (TYPES as readonly string[]).includes(e.type))
+  if (!d || !Array.isArray(d.elements)) throw new Error('Export illisible.')
+  // Le fichier a pu être fabriqué : on ne garde que des éléments bien formés.
+  return d.elements
+    .filter((e) => e && (TYPES as readonly string[]).includes(e.type) && estContenu(e.contenu))
+    .map((e) => ({
+      id: typeof e.id === 'string' ? e.id : '',
+      type: e.type,
+      contenu: normaliserContenu(e.contenu),
+      cree_le: typeof e.cree_le === 'string' ? e.cree_le : new Date().toISOString(),
+      modifie_le: typeof e.modifie_le === 'string' ? e.modifie_le : new Date().toISOString(),
+      archive: e.archive === true,
+      corbeille_le: typeof e.corbeille_le === 'string' ? e.corbeille_le : null,
+    }))
 }
 
 /** CSV en clair, colonnes compatibles avec l'import de Chrome, plus le type et le dossier. */

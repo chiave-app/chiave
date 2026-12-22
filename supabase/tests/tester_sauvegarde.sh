@@ -21,15 +21,15 @@ A=11111111-1111-1111-1111-111111111111
 B=22222222-2222-2222-2222-222222222222
 P source <<SQL
 insert into auth.users values ('$A');
-insert into public.coffre (user_id, sel, kdf, cle_mm, iv_mm, sel_secours, cle_secours, iv_secours, verificateur, iv_verif, cree_le, modifie_le)
-  values ('$A', 'SEL', '{"algo":"argon2id","memoireKio":65536,"iterations":3,"parallelisme":1}', 'CM', 'IVM', 'SS', 'CS', 'IVS', 'V', 'IVV', now(), now());
-insert into public.elements (id, user_id, type, contenu, iv, version, cree_le, modifie_le, archive, corbeille_le)
-  select gen_random_uuid(), '$A', 'identifiant', 'CHIFFRE-' || g, 'IV-' || g, 1 + g % 3, now(), now(), g % 7 = 0, case when g % 11 = 0 then now() end
+insert into public.coffre (user_id, compteur, id_cle, sel, kdf, cle_mm, iv_mm, sel_secours, cle_secours, iv_secours, verificateur, iv_verif, cree_le, modifie_le)
+  values ('$A', 3, 'cccccccc-0000-0000-0000-000000000001', 'SEL', '{"algo":"argon2id","memoireKio":65536,"iterations":3,"parallelisme":1}', 'CM', 'IVM', 'SS', 'CS', 'IVS', 'V', 'IVV', now(), now());
+insert into public.elements (id, user_id, type, id_cle, contenu, iv, version, cree_le, modifie_le)
+  select gen_random_uuid(), '$A', 'identifiant', 'cccccccc-0000-0000-0000-000000000001', 'CHIFFRE-' || g, 'IV-' || g, 1 + g % 3, now(), now()
   from generate_series(1, 120) g;
-insert into public.elements (id, user_id, type, contenu, iv, version, cree_le, modifie_le, supprime)
-  values (gen_random_uuid(), '$A', 'note', '', '', 4, now(), now(), true);
-insert into public.historique (id, element_id, user_id, contenu, iv, cree_le)
-  select gen_random_uuid(), id, '$A', 'ANCIEN-' || contenu, iv, now() from public.elements where not supprime limit 30;
+insert into public.elements (id, user_id, type, id_cle, contenu, iv, version, cree_le, modifie_le, supprime)
+  values (gen_random_uuid(), '$A', 'note', 'cccccccc-0000-0000-0000-000000000001', 'TOMBE', 'IV', 4, now(), now(), true);
+insert into public.historique (id, element_id, user_id, version, contenu, iv, cree_le)
+  select gen_random_uuid(), id, '$A', 1, 'ANCIEN-' || contenu, iv, now() from public.elements where not supprime limit 30;
 SQL
 mkdir -p "$DIR/sauvegardes"
 CHIAVE_DB_URL="$URL/source" PG_DUMP="$BIN/pg_dump" bash sauvegarde/sauvegarder.sh "$DIR/sauvegardes"
@@ -42,9 +42,9 @@ if CHIAVE_DB_URL="$URL/cible" PSQL="$BIN/psql" bash sauvegarde/restaurer.sh "$FI
 fi
 empreinte() {
   P "$1" -At -c "select md5(string_agg(x, '|' order by x)) from (
-    select concat_ws(',', sel, kdf::text, cle_mm, iv_mm, sel_secours, cle_secours, iv_secours, verificateur, iv_verif, cree_le, modifie_le) x from public.coffre
-    union all select concat_ws(',', id, type, contenu, iv, version, cree_le, modifie_le, archive, corbeille_le, supprime) from public.elements
-    union all select concat_ws(',', id, element_id, contenu, iv, cree_le) from public.historique) t"
+    select concat_ws(',', compteur, id_cle, sel, kdf::text, cle_mm, iv_mm, sel_secours, cle_secours, iv_secours, verificateur, iv_verif, cree_le, modifie_le) x from public.coffre
+    union all select concat_ws(',', id, type, id_cle, contenu, iv, version, cree_le, modifie_le, supprime) from public.elements
+    union all select concat_ws(',', id, element_id, version, contenu, iv, cree_le) from public.historique) t"
 }
 S=$(empreinte source); C=$(empreinte cible)
 [ "$S" = "$C" ] || { echo "ÉCHEC : données différentes après restauration" >&2; exit 1; }

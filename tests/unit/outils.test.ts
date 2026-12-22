@@ -143,8 +143,9 @@ describe('export', () => {
     expect(await b.restaurerExport(lus)).toBe(30)
     const trier = (s: Session) =>
       s.elements
-        .map((e) => ({ id: e.id, type: e.type, contenu: e.contenu, archive: e.archive, corbeille: !!e.corbeille_le }))
-        .sort((x, y) => x.id.localeCompare(y.id))
+        // Les identifiants changent (restauration dans un autre coffre) ; le reste est identique.
+        .map((e) => ({ type: e.type, contenu: e.contenu, archive: e.archive, corbeille: !!e.corbeille_le }))
+        .sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)))
     expect(trier(b)).toEqual(trier(a))
     // Une seconde restauration ne change rien.
     expect(await b.restaurerExport(lus)).toBe(0)

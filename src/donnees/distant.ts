@@ -10,8 +10,11 @@ export class HorsLigne extends Error {
 
 export interface Distant {
   lireCoffre(): Promise<LigneCoffre | null>
-  ecrireCoffre(l: LigneCoffre): Promise<void>
-  /** Lignes modifiées sur le serveur depuis `depuis` (inclus), triées par maj_serveur. */
+  /** Première écriture du coffre : 'conflit' s'il existe déjà. */
+  creerCoffre(l: LigneCoffre): Promise<'ok' | 'conflit'>
+  /** Remplacement conditionnel : seulement si le compteur serveur vaut `compteurAttendu`. */
+  majCoffre(l: LigneCoffre, compteurAttendu: number): Promise<'ok' | 'conflit'>
+  /** Lignes modifiées sur le serveur depuis `depuis` (inclus), triées par maj_serveur puis id. */
   elementsDepuis(depuis: string | null): Promise<LigneElement[]>
   element(id: string): Promise<LigneElement | null>
   /** Création : échoue en 'conflit' si l'identifiant existe déjà. */
@@ -44,15 +47,24 @@ export class DistantMemoire implements Distant {
     this.verifier()
     return this.coffre ? structuredClone(this.coffre) : null
   }
-  async ecrireCoffre(l: LigneCoffre) {
+  async creerCoffre(l: LigneCoffre) {
     this.verifier()
+    if (this.coffre) return 'conflit' as const
     this.coffre = structuredClone(l)
+    return 'ok' as const
+  }
+  async majCoffre(l: LigneCoffre, compteurAttendu: number) {
+    this.verifier()
+    // Comme le déclencheur SQL : le compteur ne peut qu'augmenter.
+    if (!this.coffre || this.coffre.compteur !== compteurAttendu || l.compteur <= compteurAttendu) return 'conflit' as const
+    this.coffre = structuredClone(l)
+    return 'ok' as const
   }
   async elementsDepuis(depuis: string | null) {
     this.verifier()
     return [...this.elementsServeur.values()]
       .filter((e) => !depuis || e.maj_serveur! >= depuis)
-      .sort((a, b) => a.maj_serveur!.localeCompare(b.maj_serveur!))
+      .sort((a, b) => a.maj_serveur!.localeCompare(b.maj_serveur!) || a.id.localeCompare(b.id))
       .map((e) => structuredClone(e))
   }
   async element(id: string) {

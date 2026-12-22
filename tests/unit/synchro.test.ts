@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
-import { Session } from '../../src/coffre'
+import { Session, VersionAmbigue } from '../../src/coffre'
 import { DistantMemoire } from '../../src/donnees/distant'
 import { StockageLocal } from '../../src/donnees/local'
 import { contenuVide, type Contenu } from '../../src/donnees/types'
@@ -100,7 +100,8 @@ describe('synchronisation entre deux appareils', () => {
     await a.synchroniser()
     await b.synchroniser()
     expect(b.elements).toHaveLength(0)
-    expect(d.elementsServeur.get(e.id)?.contenu).toBe('')
+    expect(d.elementsServeur.get(e.id)?.supprime).toBe(true)
+    expect(d.elementsServeur.get(e.id)?.contenu).not.toContain('TEST')
     expect([...d.histo.values()].filter((h) => h.element_id === e.id)).toHaveLength(0)
   })
 
@@ -152,5 +153,155 @@ describe('synchronisation entre deux appareils', () => {
     await b.deverrouiller(MDP)
     expect(b.elements).toHaveLength(1)
     expect(b.illisibles).toBe(1)
+  })
+
+  it('refuse un retour en arrière d’un élément imposé par le serveur', async () => {
+    const d = new DistantMemoire()
+    const a = await appareil(d)
+    await a.creer(MDP)
+    const e = await a.enregistrer({ type: 'identifiant', contenu: ident('TEST retour', 'ancien') })
+    await a.synchroniser()
+    const v1 = structuredClone(d.elementsServeur.get(e.id)!)
+    const b = await appareil(d)
+    await b.charger()
+    await b.deverrouiller(MDP)
+    await a.enregistrer({ id: e.id, type: 'identifiant', contenu: ident('TEST retour', 'nouveau') })
+    await a.synchroniser()
+    await b.synchroniser()
+    expect(b.element(e.id)?.contenu.valeurs.motDePasse).toBe('nouveau')
+    // Le serveur remet l'ancien chiffré, avec son ancienne version ou en annonçant une version plus grande.
+    d.elementsServeur.set(e.id, { ...v1, maj_serveur: '2027-01-01T00:00:00.000Z' })
+    await b.synchroniser()
+    expect(b.element(e.id)?.contenu.valeurs.motDePasse).toBe('nouveau')
+    d.elementsServeur.set(e.id, { ...v1, version: 9, maj_serveur: '2027-01-02T00:00:00.000Z' })
+    const bilan = await b.synchroniser()
+    expect(bilan?.rejetes).toBe(1)
+    expect(b.element(e.id)?.contenu.valeurs.motDePasse).toBe('nouveau')
+  })
+
+  it('refuse une suppression ou une corbeille imposée par le serveur', async () => {
+    const d = new DistantMemoire()
+    const a = await appareil(d)
+    await a.creer(MDP)
+    const e = await a.enregistrer({ type: 'note', contenu: { ...contenuVide(), titre: 'TEST garder' } })
+    await a.synchroniser()
+    const r = d.elementsServeur.get(e.id)!
+    d.elementsServeur.set(e.id, { ...r, supprime: true, version: r.version + 1, maj_serveur: '2027-01-01T00:00:00.000Z' })
+    // Coffre verrouillé : la suppression est mise de côté, puis vérifiée à l'ouverture.
+    a.verrouiller()
+    await a.synchroniser()
+    await a.deverrouiller(MDP)
+    await a.synchroniser()
+    expect(a.element(e.id)?.contenu.titre).toBe('TEST garder')
+    expect(a.element(e.id)?.corbeille_le).toBeNull()
+  })
+
+  it('enveloppe rejouée ou détruite par le serveur : version valide proposée puis remise en place', async () => {
+    const d = new DistantMemoire()
+    const a = await appareil(d)
+    await a.creer(MDP)
+    await a.enregistrer({ type: 'note', contenu: { ...contenuVide(), titre: 'TEST' } })
+    await a.synchroniser()
+    const ancienne = structuredClone(d.coffre!)
+    const NOUVEAU = 'TEST autre phrase de passe longue 9'
+    await a.changerMotDePasse(MDP, NOUVEAU)
+    await a.synchroniser()
+    a.verrouiller()
+    // Le serveur remet l'ancienne enveloppe (ancien mot de passe) en annonçant un compteur plus grand.
+    d.coffre = { ...ancienne, compteur: 9 }
+    await a.charger()
+    await expect(a.deverrouiller(MDP)).rejects.toThrow()
+    await expect(a.deverrouiller(NOUVEAU)).rejects.toBeInstanceOf(VersionAmbigue)
+    await a.restaurerVersionValide(NOUVEAU)
+    expect(a.elements).toHaveLength(1)
+    await a.synchroniser()
+    expect(d.coffre!.compteur).toBe(10)
+    // Le serveur ne peut pas redescendre le compteur.
+    expect(await d.majCoffre({ ...ancienne }, 10)).toBe('conflit')
+  })
+
+  it('changements concurrents de l’enveloppe : le premier arrivé gagne, l’autre appareil est averti', async () => {
+    const d = new DistantMemoire()
+    const a = await appareil(d)
+    await a.creer(MDP)
+    await a.synchroniser()
+    const b = await appareil(d)
+    await b.charger()
+    await b.deverrouiller(MDP)
+    const evenements: string[] = []
+    a.surEvenement((e) => evenements.push(e))
+    d.horsLigne = true
+    await a.changerMotDePasse(MDP, 'TEST phrase de A tres longue 1')
+    d.horsLigne = false
+    await b.regenererKit(MDP)
+    await b.synchroniser()
+    await a.synchroniser()
+    expect(evenements).toContain('coffre-conflit')
+    expect(a.ligne?.cle_secours).toBe(d.coffre?.cle_secours)
+    a.verrouiller()
+    await a.deverrouiller(MDP) // le changement de A n'a pas été appliqué : ancien mot de passe
+  })
+
+  it('rotation complète propagée : l’autre appareil rouvre avec le même mot de passe', async () => {
+    const d = new DistantMemoire()
+    const a = await appareil(d)
+    const kit = await a.creer(MDP)
+    const e = await a.enregistrer({ type: 'identifiant', contenu: ident('TEST rotation', 'x') })
+    await a.synchroniser()
+    const b = await appareil(d)
+    await b.charger()
+    await b.deverrouiller(MDP)
+    const idCle = d.coffre!.id_cle
+    const nouveauKit = await a.rotation(MDP)
+    await a.synchroniser()
+    expect(d.coffre!.id_cle).not.toBe(idCle)
+    expect(d.elementsServeur.get(e.id)!.id_cle).toBe(d.coffre!.id_cle)
+    await b.synchroniser()
+    expect(b.ouvert).toBe(false) // verrouillé : sa clé est périmée
+    await b.charger()
+    await b.deverrouiller(MDP)
+    expect(b.element(e.id)?.contenu.titre).toBe('TEST rotation')
+    await expect(b.recupererParSecours(kit, 'TEST phrase quelconque longue 3')).rejects.toThrow()
+    expect(nouveauKit).toHaveLength(32)
+  })
+
+  it('une erreur sur un élément n’empêche pas d’envoyer les autres', async () => {
+    class DistantCapricieux extends DistantMemoire {
+      refuse = ''
+      async inserer(l: Parameters<DistantMemoire['inserer']>[0]) {
+        if (l.id === this.refuse) throw new Error('Erreur serveur (22P02)')
+        return super.inserer(l)
+      }
+    }
+    const d = new DistantCapricieux()
+    const a = await appareil(d)
+    await a.creer(MDP)
+    d.horsLigne = true
+    const x = await a.enregistrer({ type: 'note', contenu: { ...contenuVide(), titre: 'TEST x' } })
+    await a.enregistrer({ type: 'note', contenu: { ...contenuVide(), titre: 'TEST y' } })
+    await a.enregistrer({ type: 'note', contenu: { ...contenuVide(), titre: 'TEST z' } })
+    d.refuse = x.id
+    d.horsLigne = false
+    const bilan = await a.synchroniser()
+    expect(bilan?.erreurs).toBe(1)
+    expect(d.elementsServeur.size).toBe(2)
+  })
+
+  it('restauration d’un export : nouveaux identifiants, pas de doublon', async () => {
+    const d = new DistantMemoire()
+    const a = await appareil(d)
+    await a.creer(MDP)
+    const e = await a.enregistrer({ type: 'note', contenu: { ...contenuVide(), titre: 'TEST purge' } })
+    await a.synchroniser()
+    const exporte = { id: e.id, type: e.type, contenu: e.contenu, archive: false, corbeille_le: null }
+    await a.mettreALaCorbeille(e.id)
+    await a.viderCorbeille()
+    await a.synchroniser()
+    expect(await a.restaurerExport([exporte])).toBe(1)
+    expect(await a.restaurerExport([exporte])).toBe(0)
+    await a.synchroniser()
+    expect(a.elements).toHaveLength(1)
+    expect(a.elements[0].id).not.toBe(e.id)
+    expect(await a.enAttente()).toBe(0)
   })
 })

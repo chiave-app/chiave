@@ -127,6 +127,12 @@ export class StockageLocal {
     await fin(t)
   }
 
+  async viderHistorique(): Promise<void> {
+    const t = this.db.transaction('historique', 'readwrite')
+    t.objectStore('historique').clear()
+    await fin(t)
+  }
+
   async meta<T>(cle: string): Promise<T | null> {
     return ((await req(this.db.transaction('meta').objectStore('meta').get(cle))) as T | undefined) ?? null
   }

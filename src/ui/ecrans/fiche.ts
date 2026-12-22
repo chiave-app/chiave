@@ -149,7 +149,7 @@ enregistrerEcran('fiche', async (app: App, e) => {
       '',
       { nom: 'liste' },
       boutonIcone('etoile', c.favori ? 'Retirer des favoris' : 'Ajouter aux favoris', async () => {
-        await s.enregistrer({ id: el.id, type: el.type, contenu: { ...c, favori: !c.favori } })
+        await s.enregistrer({ id: el.id, type: el.type, contenu: { ...c, favori: !c.favori } }, false)
         app.aller({ nom: 'fiche', id: el.id })
       }, { class: 'icone-seule' + (c.favori ? ' actif' : ''), 'aria-pressed': c.favori ? 'true' : 'false' }),
       el.corbeille_le ? null : bouton('Modifier', () => app.aller({ nom: 'edition', id: el.id }), { class: 'principal' }, 'crayon'),

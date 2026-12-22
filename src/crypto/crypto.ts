@@ -39,8 +39,9 @@ export function verifierParametres(p: ParametresKdf): void {
     p.memoireKio < KDF_MINIMUM.memoireKio ||
     p.iterations < KDF_MINIMUM.iterations ||
     p.parallelisme < 1 ||
-    p.memoireKio > 1048576 ||
-    p.iterations > 20 ||
+    // Plafonds : au-delà, un serveur malveillant pourrait faire planter l'onglet à chaque essai.
+    p.memoireKio > 524288 ||
+    p.iterations > 10 ||
     p.parallelisme > 4
   ) {
     // Refuse aussi des paramètres affaiblis par un serveur malveillant.
@@ -53,21 +54,15 @@ export function normaliserMotDePasse(mdp: string): string {
   return mdp.normalize('NFC')
 }
 
-async function importerKek(brut: Uint8Array): Promise<CryptoKey> {
+async function importerKek(brut: Uint8Array, usages: KeyUsage[]): Promise<CryptoKey> {
   try {
-    return await crypto.subtle.importKey('raw', brut as BufferSource, { name: 'AES-GCM' }, false, [
-      'wrapKey',
-      'unwrapKey',
-      'encrypt',
-      'decrypt',
-    ])
+    return await crypto.subtle.importKey('raw', brut as BufferSource, { name: 'AES-GCM' }, false, usages)
   } finally {
     effacer(brut)
   }
 }
 
-/** Dérive la KEK maître. La clé produite n'est pas extractible. */
-export async function deriverKekMaitre(motDePasse: string, sel: Uint8Array, p: ParametresKdf): Promise<CryptoKey> {
+async function argon(motDePasse: string, sel: Uint8Array, p: ParametresKdf, usages: KeyUsage[]): Promise<CryptoKey> {
   verifierParametres(p)
   if (sel.length !== TAILLE_SEL) throw new Error('Sel invalide')
   const mdp = texteVersOctets(normaliserMotDePasse(motDePasse))
@@ -81,10 +76,20 @@ export async function deriverKekMaitre(motDePasse: string, sel: Uint8Array, p: P
       hashLength: 32,
       outputType: 'binary',
     })
-    return await importerKek(brut)
+    return await importerKek(brut, usages)
   } finally {
     effacer(mdp)
   }
+}
+
+/** Dérive la KEK maître (non extractible). Elle ne sert qu'à envelopper la clé du coffre. */
+export function deriverKekMaitre(motDePasse: string, sel: Uint8Array, p: ParametresKdf): Promise<CryptoKey> {
+  return argon(motDePasse, sel, p, ['wrapKey', 'unwrapKey'])
+}
+
+/** Dérive la clé d'un export chiffré (non extractible), à partir du mot de passe d'export. */
+export function deriverCleExport(motDePasse: string, sel: Uint8Array, p: ParametresKdf): Promise<CryptoKey> {
+  return argon(motDePasse, sel, p, ['encrypt', 'decrypt'])
 }
 
 /** Dérive la KEK de secours depuis la clé de secours (déjà 256 bits d'aléa : HKDF suffit). */
@@ -154,8 +159,13 @@ export async function dechiffrerOctets(cle: CryptoKey, c: Chiffre, aad: string):
   return new Uint8Array(clair)
 }
 
+/** Taille des paliers de remplissage : la longueur du chiffré ne révèle que l'ordre de grandeur. */
+export const PALIER = 256
+
 export async function chiffrerJson(cle: CryptoKey, valeur: unknown, aad: string): Promise<Chiffre> {
-  const o = texteVersOctets(JSON.stringify(valeur))
+  const json = JSON.stringify(valeur)
+  // Remplissage par des espaces jusqu'au palier suivant (JSON.parse les ignore).
+  const o = texteVersOctets(json.padEnd(json.length + ((PALIER - (texteVersOctets(json).length % PALIER)) % PALIER), ' '))
   try {
     return await chiffrerOctets(cle, o, aad)
   } finally {
@@ -178,7 +188,7 @@ export const AAD = {
   enveloppeMaitre: 'chiave/v1/enveloppe/maitre',
   enveloppeSecours: 'chiave/v1/enveloppe/secours',
   verificateur: 'chiave/v1/verificateur',
-  element: (id: string, type: string) => `chiave/v1/element/${id}/${type}`,
+  element: (id: string, type: string, version: number) => `chiave/v2/element/${id}/${type}/${version}`,
   export: 'chiave/v1/export',
 }
 
