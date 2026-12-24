@@ -12,7 +12,7 @@ FICHIER="$DOSSIER/chiave_$(date -u +%d.%m.%y).sql.gz"
 "$PG_DUMP" "$CHIAVE_DB_URL" --data-only --no-owner --no-privileges \
   --table=public.coffre --table=public.elements --table=public.historique | gzip -9 > "$FICHIER.tmp"
 # Contrôle : le fichier doit contenir le coffre, sinon on garde l'ancienne sauvegarde.
-if ! gzip -dc "$FICHIER.tmp" | grep -q '^COPY public.coffre'; then
+if ! gzip -dc "$FICHIER.tmp" | grep -c '^COPY public.coffre' > /dev/null; then
   rm -f "$FICHIER.tmp"
   echo "Sauvegarde vide ou invalide : rien n'est remplacé." >&2
   exit 1

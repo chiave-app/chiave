@@ -1,5 +1,5 @@
 # À copier dans le dépôt PRIVÉ de sauvegarde, sous .github/workflows/sauvegarde.yml
-# (voir sauvegarde/LISEZMOI.md). Chaque nuit, il copie les données chiffrées de Chiave
+# (voir la section « Sauvegarde et restauration » du README de Chiave). Chaque nuit, il copie les données chiffrées de Chiave
 # dans le dossier sauvegardes/ de ce dépôt privé, un fichier par jour.
 # Secret nécessaire (Réglages > Secrets and variables > Actions) : CHIAVE_DB_URL.
 name: Sauvegarde Chiave
@@ -25,7 +25,7 @@ jobs:
           docker run --rm -e PGURL="$CHIAVE_DB_URL" "postgres:$PG_VERSION" \
             sh -c 'pg_dump "$PGURL" --data-only --no-owner --no-privileges --table=public.coffre --table=public.elements --table=public.historique' \
             | gzip -9 > "$FICHIER.tmp"
-          if ! gzip -dc "$FICHIER.tmp" | grep -q '^COPY public.coffre'; then
+          if ! gzip -dc "$FICHIER.tmp" | grep -c '^COPY public.coffre' > /dev/null; then
             rm -f "$FICHIER.tmp"; echo "Sauvegarde vide ou invalide." >&2; exit 1
           fi
           mv "$FICHIER.tmp" "$FICHIER"
