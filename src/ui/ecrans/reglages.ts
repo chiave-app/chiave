@@ -140,6 +140,7 @@ enregistrerEcran('reglages', (app: App) => {
               await StockageLocal.supprimerBase(`chiave-${id}`)
               await sb().auth.signOut({ scope: 'local' }).catch(() => undefined)
               localStorage.removeItem('chiave.compte')
+              localStorage.removeItem('chiave.mfaEnCours')
               localStorage.removeItem('chiave.derniereUtilisation')
               app.aller({ nom: 'accueil' })
             }, { class: 'danger-discret large' }, 'sortir'),
