@@ -26,6 +26,14 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      - name: Variables Supabase présentes
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          # Sans elles, l'app publiée n'offrirait que le mode démo : on refuse de la publier.
+          case "$VITE_SUPABASE_URL" in https://*.supabase.co) ;; *) echo "Variable de dépôt VITE_SUPABASE_URL absente ou invalide (Settings > Secrets and variables > Actions > Variables)." >&2; exit 1 ;; esac
+          if [ "${#VITE_SUPABASE_ANON_KEY}" -lt 20 ]; then echo "Variable de dépôt VITE_SUPABASE_ANON_KEY absente." >&2; exit 1; fi
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build
