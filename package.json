@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "npm run build && node --test --test-concurrency=1 --test-reporter=spec tests/e2e/recette.test.mjs"
+    "e2e": "npm run build && node --test --test-concurrency=1 --test-reporter=spec tests/e2e/recette.test.mjs",
+    "test:reel": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.1",

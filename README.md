@@ -83,9 +83,10 @@ L'app s'ouvre sur `http://localhost:5173/chiave/`. Sans fichier `.env.local`, se
 
 | Commande | Ce qu'elle vérifie |
 | --- | --- |
-| `npm test` | Tests unitaires : chiffrement, kit, synchronisation à deux appareils, conflits, hors ligne, import, export, santé (36 tests). |
-| `npm run e2e` | Recette dans Chromium sur la version construite : parcours complet du mode démo, téléphone et ordinateur, clair et sombre, hors ligne, CSP, console sans erreur (20 tests). Nécessite Playwright. |
+| `npm test` | Tests unitaires : chiffrement, kit, synchronisation à deux appareils, conflits, hors ligne, import, export, santé, scénarios d'attaque du serveur (47 tests). |
+| `npm run e2e` | Recette dans Chromium sur la version construite : parcours complet du mode démo, téléphone et ordinateur, clair et sombre, hors ligne, CSP et Trusted Types, rotation, cache piégé, console sans erreur (22 tests). Nécessite Playwright. |
 | `bash supabase/tests/tester_rls.sh` | Isolation entre deux comptes, MFA exigée, suppression impossible, sur un Postgres jetable. |
+| `npm run test:reel` | Recette sur le vrai projet Supabase avec deux comptes de test fictifs (`chiave-test-a@example.com`, `chiave-test-b@example.com`) : rien de lisible sur le serveur, second appareil, isolation RLS, MFA exigée, retour en arrière refusé. Variables : `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `CHIAVE_TEST_A_EMAIL`, `CHIAVE_TEST_A_MDP`, `CHIAVE_TEST_B_EMAIL`, `CHIAVE_TEST_B_MDP` ; derrière un proxy, ajouter `NODE_USE_ENV_PROXY=1`. La MFA des comptes de test est enrôlée puis retirée par le test. Supprimer les deux comptes dans Supabase efface aussi leurs données. |
 | `bash supabase/tests/tester_sauvegarde.sh` | Sauvegarde puis restauration identique dans une autre base, sous un autre compte. |
 
 Règle des tests : uniquement des valeurs fictives, préfixées `TEST` quand elles sont créées à la main.
