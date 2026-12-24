@@ -96,12 +96,13 @@ Ces étapes sont à faire par Franck : elles demandent ses identifiants. Aucune 
 
 ### 0. Organisation GitHub réservée à Chiave
 
-Le navigateur cloisonne les données par « origine » (le nom de domaine). Tous les sites Pages d'un même compte, `franckscom.github.io/…`, partagent la même. Chiave est donc publié depuis une organisation qui ne publie rien d'autre : son adresse `https://<organisation>.github.io/chiave/` lui est réservée (constat I1 de la revue de sécurité).
+Le navigateur cloisonne les données par « origine » (le nom de domaine). Tous les sites Pages d'un même compte, `franckscom.github.io/…`, partagent la même. Chiave est donc publié depuis une organisation qui ne publie rien d'autre : son adresse `https://chiave-app.github.io/chiave/` lui est réservée (constat I1 de la revue de sécurité).
 
 1. github.com, avatar > **Your organizations** > **New organization** > offre **Free**. Nom : `chiave-app` (ou un autre s'il est pris), adresse de contact : la vôtre, « My personal account ».
 2. Dans l'organisation : **Settings > Authentication security** > cocher **Require two-factor authentication for everyone**.
 3. Dans le dépôt `franckscom/chiave` : **Settings > General > Danger Zone > Transfer** > nouveau propriétaire : l'organisation, confirmer avec le nom `franckscom/chiave`. GitHub redirige l'ancienne adresse du dépôt.
-4. **Règle à garder :** aucun autre dépôt de l'organisation n'active GitHub Pages. Un deuxième site partagerait de nouveau l'origine de Chiave.
+4. Dans le dépôt transféré : **Settings > General > Danger Zone > Change repository visibility > Public**. Une organisation gratuite ne publie sur Pages que des dépôts publics. Le code peut être public : il ne contient aucune donnée ni clé secrète, et la sécurité ne repose pas sur son secret (voir SECURITE.md).
+5. **Règle à garder :** aucun autre dépôt de l'organisation n'active GitHub Pages. Un deuxième site partagerait de nouveau l'origine de Chiave.
 
 ### 1. Projet Supabase
 
@@ -115,7 +116,7 @@ Le navigateur cloisonne les données par « origine » (le nom de domaine). Tous
 
 ### 2. Valeurs publiques dans GitHub
 
-Dans le dépôt `<organisation>/chiave` : **Settings > Secrets and variables > Actions > Variables > New repository variable**, deux fois :
+Dans le dépôt `chiave-app/chiave` : **Settings > Secrets and variables > Actions > Variables > New repository variable**, deux fois :
 
 | Nom | Valeur |
 | --- | --- |
@@ -125,7 +126,7 @@ Dans le dépôt `<organisation>/chiave` : **Settings > Secrets and variables > A
 ### 3. Déploiement sur GitHub Pages (après validation)
 
 1. **Settings > Pages > Build and deployment > Source : GitHub Actions**.
-2. Fusionner la pull request dans `main` : le workflow « Déploiement » construit et publie l'app sur `https://<organisation>.github.io/chiave/`.
+2. Fusionner la pull request dans `main` : le workflow « Déploiement » construit et publie l'app sur `https://chiave-app.github.io/chiave/`.
 3. Protection de `main` conseillée : **Settings > Rules > Rulesets > New branch ruleset**, cible `main`, cocher **Require a pull request before merging** et **Require status checks to pass** (choisir « tests »), **Block force pushes**.
 
 ### 4. Installer l'app
