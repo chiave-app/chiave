@@ -22,7 +22,7 @@ Hors du champ : iPhone (Safari iOS n'accepte les extensions que via une app nati
 1. **Correspondance stricte des domaines** : l'URL enregistrée et l'onglet doivent avoir le même domaine enregistrable (liste publique des suffixes, *Public Suffix List*) ; jamais de remplissage sur un sous-domaine inattendu, jamais en `http://` si l'URL enregistrée est en `https://`.
 2. **Remplissage seulement sur geste** (clic sur l'icône ou raccourci), jamais automatique au chargement : protège contre les formulaires invisibles qui aspirent les identifiants.
 3. **Pas dans les cadres** (`iframe`) d'un autre domaine que la page principale.
-4. **Permissions minimales** : `activeTab` et `scripting` au lieu de l'accès à tous les sites ; `externally_connectable` limité à `https://<organisation>.github.io/chiave/*` (origine réservée à Chiave).
+4. **Permissions minimales** : `activeTab` et `scripting` au lieu de l'accès à tous les sites ; `externally_connectable` limité à `https://chiave-app.github.io/chiave/*` (origine réservée à Chiave).
 5. **Message minimal** : la page Chiave renvoie uniquement identifiant et mot de passe de l'élément choisi, après confirmation dans l'onglet Chiave si plusieurs correspondances.
 6. **Côté Chiave** : vérification de l'identifiant de l'extension (`sender.id`) avant toute réponse ; option désactivée par défaut dans Réglages.
 7. Mêmes règles que le bloc 1 : CSP stricte, dépendances épinglées, relecture sécurité indépendante.

@@ -47,7 +47,7 @@ Revue faite le 22.12.26 par un sous-agent indépendant, qui n'avait pas vu le co
 
 Sur `franckscom.github.io/chiave/`, Chiave aurait partagé son origine avec les autres sites Pages du compte : une faille dans l'un d'eux aurait pu lire le jeton de session Supabase ou piloter une fenêtre de Chiave ouverte.
 
-Option retenue par Franck : une **organisation GitHub gratuite réservée à Chiave**. L'app est servie depuis `https://<organisation>.github.io/chiave/`, une origine qu'aucun autre site ne partage. Règle : aucun autre dépôt de l'organisation n'active Pages. Les empreintes du service worker restent en place comme seconde protection.
+Option retenue par Franck : une **organisation GitHub gratuite réservée à Chiave**. L'app est servie depuis `https://chiave-app.github.io/chiave/`, une origine qu'aucun autre site ne partage. Règle : aucun autre dépôt de l'organisation n'active Pages. Les empreintes du service worker restent en place comme seconde protection.
 
 ---
 
