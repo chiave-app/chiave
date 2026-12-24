@@ -1,0 +1,38 @@
+# À copier dans le dépôt PRIVÉ de sauvegarde, sous .github/workflows/sauvegarde.yml
+# (voir la section « Sauvegarde et restauration » du README de Chiave). Chaque nuit, il copie les données chiffrées de Chiave
+# dans le dossier sauvegardes/ de ce dépôt privé, un fichier par jour.
+# Secret nécessaire (Réglages > Secrets and variables > Actions) : CHIAVE_DB_URL.
+name: Sauvegarde Chiave
+on:
+  schedule:
+    - cron: '17 3 * * *' # chaque nuit à 3 h 17 (UTC)
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sauvegarder:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Copie des données chiffrées
+        env:
+          CHIAVE_DB_URL: ${{ secrets.CHIAVE_DB_URL }}
+          PG_VERSION: ${{ vars.PG_VERSION || '17' }}
+        run: |
+          set -euo pipefail
+          mkdir -p sauvegardes
+          FICHIER="sauvegardes/chiave_$(date -u +%d.%m.%y).sql.gz"
+          docker run --rm -e PGURL="$CHIAVE_DB_URL" "postgres:$PG_VERSION" \
+            sh -c 'pg_dump "$PGURL" --data-only --no-owner --no-privileges --table=public.coffre --table=public.elements --table=public.historique' \
+            | gzip -9 > "$FICHIER.tmp"
+          if ! gzip -dc "$FICHIER.tmp" | grep -c '^COPY public.coffre' > /dev/null; then
+            rm -f "$FICHIER.tmp"; echo "Sauvegarde vide ou invalide." >&2; exit 1
+          fi
+          mv "$FICHIER.tmp" "$FICHIER"
+      - name: Enregistrement dans le dépôt privé
+        run: |
+          git config user.name "sauvegarde-chiave"
+          git config user.email "sauvegarde-chiave@users.noreply.github.com"
+          git add sauvegardes
+          git diff --cached --quiet || git commit -m "Sauvegarde du $(date -u +%d.%m.%y)"
+          git push
