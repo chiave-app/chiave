@@ -171,7 +171,7 @@ CHIAVE_DB_URL='postgresql://…' bash sauvegarde/restaurer.sh chiave_JJ.MM.AA.sq
 
 5. Mettre à jour les variables `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` dans GitHub, relancer le déploiement, se connecter et déverrouiller avec le mot de passe maître habituel.
 
-Le script refuse d'écraser un coffre qui contient déjà des données. Il a été testé de bout en bout sur des bases jetables (`supabase/tests/tester_sauvegarde.sh`) ; l'essai sur le vrai projet est à faire une fois celui-ci créé.
+Le script refuse d'écraser un coffre qui contient déjà des données. La restauration a été testée de bout en bout sur des bases jetables (`supabase/tests/tester_sauvegarde.sh`) ; la sauvegarde automatique a tourné avec succès sur le vrai projet le 24.12.26.
 
 Seconde protection, indépendante de Supabase : **Réglages > Exporter > export chiffré**, à garder sur une clé USB.
 
