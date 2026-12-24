@@ -70,8 +70,8 @@ enregistrerEcran('mfa', async (app: App, e) => {
   const code = h('input', {
     inputmode: 'numeric',
     autocomplete: 'one-time-code',
-    pattern: '[0-9]{6}',
-    maxlength: '6',
+    pattern: '[0-9 ]{6,7}', // un code collé avec une espace (« 123 456 ») est accepté
+    maxlength: '7',
     required: true,
     autofocus: true,
     'aria-label': 'Code à 6 chiffres',
@@ -81,16 +81,13 @@ enregistrerEcran('mfa', async (app: App, e) => {
   const zone = h('div')
   try {
     if (e.inscription) {
-      // Supprime une inscription non terminée, puis en crée une nouvelle.
-      const f = await sb().auth.mfa.listFactors()
-      for (const x of f.data?.all ?? []) if (x.status === 'unverified') await sb().auth.mfa.unenroll({ factorId: x.id })
-      const r = await sb().auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Chiave' })
-      if (r.error || !r.data) throw r.error
-      factorId = r.data.id
+      const ins = await inscriptionMfa()
+      factorId = ins.id
       zone.append(
         h('p', { text: 'Scannez ce QR code avec votre application d’authentification (Google Authenticator, Microsoft Authenticator, 2FAS…), puis saisissez le code affiché.' }),
-        h('img', { class: 'qr', src: r.data.totp.qr_code, alt: 'QR code de la double authentification', width: '200', height: '200' }),
-        h('details', {}, h('summary', { text: 'Saisir la clé à la main' }), h('code', { class: 'secret-totp', text: r.data.totp.secret })),
+        h('img', { class: 'qr', src: ins.qr, alt: 'QR code de la double authentification', width: '200', height: '200' }),
+        h('details', {}, h('summary', { text: 'Saisir la clé à la main' }), h('code', { class: 'secret-totp', text: ins.secret })),
+        h('p', { class: 'note', text: 'Ce QR code reste valable 15 minutes, même si la page se recharge. Une seule entrée « Chiave » doit exister dans votre application d’authentification.' }),
       )
     } else {
       const f = await sb().auth.mfa.listFactors()
@@ -105,12 +102,23 @@ enregistrerEcran('mfa', async (app: App, e) => {
   const valider = async (ev: Event) => {
     ev.preventDefault()
     erreur.textContent = ''
-    const r = await sb().auth.mfa.challengeAndVerify({ factorId, code: code.value.trim() })
+    const saisi = code.value.replace(/\D/g, '')
+    // Supabase exige la même adresse IP pour la demande et la vérification du code. Un relais
+    // (relais privé iCloud, VPN, passage Wi-Fi / réseau mobile) peut la changer entre les deux :
+    // on retente aussitôt, jusqu'à trois fois, avant de conclure.
+    let r = await sb().auth.mfa.challengeAndVerify({ factorId, code: saisi })
+    for (let i = 0; i < 2 && r.error?.code === 'mfa_ip_address_mismatch'; i++) {
+      r = await sb().auth.mfa.challengeAndVerify({ factorId, code: saisi })
+    }
     if (r.error) {
-      erreur.textContent = 'Code refusé. Attendez le code suivant et réessayez.'
+      erreur.textContent =
+        r.error.code === 'mfa_ip_address_mismatch'
+          ? 'Votre connexion change d’adresse entre deux étapes (relais privé iCloud, VPN ou passage Wi-Fi / réseau mobile). Désactivez le relais privé ou le VPN le temps de la validation, puis réessayez.'
+          : 'Code refusé. Vérifiez que vous utilisez la bonne entrée « Chiave » et que l’heure du téléphone est automatique, puis attendez le code suivant.'
       code.value = ''
       return
     }
+    localStorage.removeItem(CLE_MFA)
     const { data } = await sb().auth.getUser()
     if (!data.user) return
     toast('Double authentification validée.')
@@ -133,3 +141,35 @@ enregistrerEcran('mfa', async (app: App, e) => {
     ),
   )
 })
+
+// Inscription MFA en cours : gardée 15 minutes pour qu'un rechargement de la page (fréquent sur
+// iPhone quand on passe dans l'app d'authentification) ne remplace pas le QR code déjà scanné.
+// Effacée dès que le code est validé ; ce facteur n'est pas encore actif tant qu'il n'est pas validé.
+const CLE_MFA = 'chiave.mfaEnCours'
+const DUREE_MFA = 15 * 60 * 1000
+
+interface InscriptionMfa {
+  id: string
+  qr: string
+  secret: string
+  le: number
+}
+
+async function inscriptionMfa(): Promise<InscriptionMfa> {
+  const f = await sb().auth.mfa.listFactors()
+  const enAttente = (f.data?.all ?? []).filter((x) => x.status === 'unverified')
+  let memo: InscriptionMfa | null = null
+  try {
+    memo = JSON.parse(localStorage.getItem(CLE_MFA) ?? 'null') as InscriptionMfa | null
+  } catch {
+    memo = null
+  }
+  if (memo && Date.now() - memo.le < DUREE_MFA && enAttente.some((x) => x.id === memo!.id)) return memo
+  localStorage.removeItem(CLE_MFA)
+  for (const x of enAttente) await sb().auth.mfa.unenroll({ factorId: x.id })
+  const r = await sb().auth.mfa.enroll({ factorType: 'totp', friendlyName: 'Chiave' })
+  if (r.error || !r.data) throw r.error
+  const nouveau = { id: r.data.id, qr: r.data.totp.qr_code, secret: r.data.totp.secret, le: Date.now() }
+  localStorage.setItem(CLE_MFA, JSON.stringify(nouveau))
+  return nouveau
+}
