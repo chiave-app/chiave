@@ -797,14 +797,71 @@ summary {
   flex-wrap: wrap;
 }
 .edition .perso-nom {
-  flex: 1 1 30%;
+  flex: 1 1 100%;
 }
 .edition .perso-valeur {
-  flex: 1 1 50%;
+  flex: 1 1 0;
+  min-width: 0;
 }
 .bloc-urls,
-.bloc-perso {
+.bloc-perso,
+.bloc-liees {
   margin-bottom: 0.9rem;
+}
+.raccourcis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+.raccourci {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 36px;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--surface-2);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--encre);
+  font-size: 0.85rem;
+}
+.edition .ligne-liee {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  background: var(--surface);
+  border-radius: 4px;
+  padding: 0.2rem 0.2rem 0.2rem 0.6rem;
+  margin-bottom: 0.4rem;
+}
+.liees {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+.fiche-liee {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  padding: 0.2rem 0;
+  color: var(--encre);
+  text-align: left;
+  font: inherit;
+}
+.fiche-liee .note {
+  margin-left: auto;
+  padding-right: 0.4rem;
+}
+.info .icone {
+  vertical-align: -0.2em;
+  margin-right: 0.3rem;
 }
 .plus-options {
   border-top: 1px solid var(--surface-2);

@@ -5,73 +5,20 @@ Décision déjà prise : les codes de double authentification (TOTP) **ne sont p
 
 ## 1. Objectifs
 
-1. **Déverrouillage biométrique** (Face ID, Touch ID, empreinte Windows Hello) sans affaiblir le modèle zero-knowledge.
-2. **Pièces jointes chiffrées** (scan de carte d'identité, attestation, fichier de clé) liées à un élément.
+1. **Pièces jointes chiffrées** (scan de carte d'identité, attestation, fichier de clé) liées à un élément.
+2. **Code rapide par appareil** (6 à 8 chiffres), sans biométrie (voir section 2).
 
-## 2. Déverrouillage biométrique (WebAuthn PRF)
+## 2. Déverrouillage : pas de biométrie
 
-### 2.1 Principe
+**Décision de Franck (26.12.26) : pas de Face ID, Touch ID ni Windows Hello, ni maintenant ni plus tard.** Le déverrouillage reste fondé sur ce que Franck mémorise.
 
-L'extension **PRF** de WebAuthn permet à une clé d'accès (passkey) de produire un secret de 32 octets, stable pour un sel donné, sans que ce secret quitte l'appareil d'authentification autrement qu'après une vérification biométrique. Ce secret sert de clé pour une **troisième enveloppe** de la clé du coffre, à côté des enveloppes « maître » et « secours ».
+Alternative **retenue par Franck (26.12.26)** : le code rapide par appareil, décrit ci-dessous.
 
-```
-Face ID ─▶ passkey (PRF, sel fixe) ─▶ 32 octets ─HKDF─▶ KEK biométrique ─▶ ouvre l'enveloppe « appareil »
-                                                                          ─▶ clé du coffre
-```
+- **Code rapide par appareil (6 à 8 chiffres)**, en plus du mot de passe maître. Après un déverrouillage complet, l'appareil garde la clé du coffre dans une enveloppe « appareil », chiffrée par une clé non exportable du navigateur (WebCrypto, stockée dans IndexedDB) combinée au code (Argon2id). Rien ne part sur le serveur. Garde-fous : 5 essais puis effacement de l'enveloppe et retour au mot de passe maître ; mot de passe maître redemandé tous les 14 jours (réglable 7 à 30) ; code désactivable et révocable depuis Réglages.
+- **Limite à documenter :** le compteur d'essais est appliqué par l'app ; quelqu'un qui dispose du téléphone déverrouillé et de compétences techniques pourrait le contourner et essayer toutes les combinaisons. Le code protège donc moins que le mot de passe maître : adapté aux comptes secondaires de la phase de test.
+- **Sans code rapide**, le confort passe par les réglages existants (délai de verrouillage, verrouillage en arrière-plan).
 
-### 2.2 Compatibilité (à revérifier au moment du développement)
-
-| Plateforme | PRF | Remarque |
-| --- | --- | --- |
-| iPhone, Safari, iOS 18 et plus | Oui avec les passkeys iCloud | À tester sur l'appareil de Franck ; en PWA installée et dans Safari. |
-| Chrome / Edge, Windows Hello | Oui (versions récentes) | Selon le matériel. |
-| Navigateur sans PRF | Non | Le bouton biométrique n'apparaît pas ; le mot de passe maître reste disponible. |
-
-Ces informations évoluent vite : le développement commence par un écran de diagnostic qui teste la prise en charge réelle sur chaque appareil, plutôt que de se fier à un tableau.
-
-### 2.3 Modèle de données
-
-Nouvelle table `appareils` (une ligne par appareil enrôlé) :
-
-| Colonne | Type | En clair ? | Rôle |
-| --- | --- | --- | --- |
-| `id` | uuid | oui | Identifiant de l'enrôlement. |
-| `user_id` | uuid | oui | Propriétaire (RLS). |
-| `credential_id` | text | oui | Identifiant de la passkey (public par nature). |
-| `sel_prf` | text | oui | Sel de 32 octets passé à PRF. |
-| `cle_app` / `iv_app` | text | non (chiffré) | Enveloppe de la clé du coffre, AAD `chiave/v2/enveloppe/appareil/<id>/<id_cle>`. |
-| `id_cle` | uuid | oui | Clé du coffre enveloppée ; une rotation rend l'enveloppe caduque (réenrôlement au déverrouillage suivant). |
-| `nom` | text | non (chiffré par la clé du coffre) | « iPhone de Franck ». |
-| `cree_le`, `dernier_usage` | timestamptz | oui | Gestion et révocation. |
-
-RLS identique aux autres tables (propriétaire + aal2). Suppression autorisée (c'est une révocation, pas une donnée).
-
-### 2.4 Parcours
-
-1. **Activer** (Réglages > Face ID) : coffre déverrouillé, saisie du mot de passe maître pour confirmer, création de la passkey avec PRF, écriture de l'enveloppe « appareil ».
-2. **Déverrouiller** : bouton « Déverrouiller avec Face ID » au-dessus du champ mot de passe ; en cas d'échec, retour au mot de passe maître.
-3. **Garde-fous :**
-   - le mot de passe maître est redemandé tous les 14 jours (réglable 7 à 30), pour ne pas l'oublier ;
-   - après un changement du mot de passe maître ou un nouveau kit, les enveloppes « appareil » restent valides (même clé du coffre) ; un bouton « Révoquer tous les appareils » les supprime ;
-   - la liste des appareils enrôlés est visible et chaque appareil révocable.
-4. **Hors ligne** : l'enveloppe est aussi copiée dans IndexedDB ; PRF fonctionne sans réseau.
-
-### 2.5 Risques
-
-| Risque | Parade |
-| --- | --- |
-| Personne connaissant le code de l'iPhone et pouvant enrôler son visage | Limite assumée : la biométrie protège autant que le téléphone. Option « mot de passe maître seulement » pour les éléments marqués sensibles (à décider). |
-| Passkey synchronisée sur un autre appareil iCloud | La KEK reste liée à la passkey ; l'autre appareil doit aussi passer le verrou 1 (compte + MFA). Documenter dans SECURITE.md. |
-| Implémentations PRF inégales | Écran de diagnostic, aucune dépendance à PRF pour ouvrir le coffre. |
-
-### 2.6 Tests d'acceptation
-
-1. Enrôlement, verrouillage, déverrouillage biométrique sur iPhone et sur PC.
-2. Refus biométrique → retour au mot de passe maître, aucune fuite.
-3. Révocation d'un appareil : son enveloppe disparaît du serveur et de la copie locale.
-4. Rappel du mot de passe maître au bout du délai.
-5. Navigateur sans PRF : aucun bouton, aucune erreur dans la console.
-6. Relecture sécurité indépendante du code ajouté.
+Tests d'acceptation du code rapide : activation après saisie du mot de passe maître ; déverrouillage par code ; 5 erreurs → enveloppe effacée ; rappel du mot de passe maître au bout du délai ; enveloppe absente du serveur et inutilisable sur un autre appareil ; relecture sécurité indépendante.
 
 ## 3. Pièces jointes chiffrées
 
@@ -105,6 +52,6 @@ Objet Storage : chemin `<user_id>/<id>`, contenu chiffré par morceaux de 1 Mio 
 
 | Lot | Charge indicative |
 | --- | --- |
-| Diagnostic PRF + enveloppe appareil + écrans | 1 session |
+| Code rapide par appareil (enveloppe appareil + écrans) | 1 session |
 | Pièces jointes (chiffrement par morceaux, Storage, écrans) | 1 à 2 sessions |
 | Tests, relecture sécurité, documentation | 1 session |

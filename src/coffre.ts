@@ -534,26 +534,64 @@ export class Session {
    * identique à un élément existant n'est pas recréé.
    */
   async restaurerExport(lot: { id: string; type: TypeElement; contenu: Contenu; archive: boolean; corbeille_le: string | null }[]): Promise<number> {
-    let n = 0
-    const empreintes = new Set(this.elements.map((x) => x.type + JSON.stringify(x.contenu)))
+    // Empreinte sans les liens : ils désignent des identifiants de l'export, remis en correspondance plus bas.
+    const empreinte = (type: string, c: Contenu) => type + JSON.stringify({ ...c, liees: undefined })
+    const parEmpreinte = new Map(this.elements.map((x) => [empreinte(x.type, x.contenu), x.id]))
+    const cible = new Map<string, string>()
     for (const e of lot) {
-      const existant = this.element(e.id)
-      const charge: Charge = { contenu: structuredClone(e.contenu), archive: e.archive, corbeille_le: e.corbeille_le, supprime: false }
-      if (existant && existant.type === e.type) {
-        if (JSON.stringify(existant.contenu) === JSON.stringify(e.contenu) && existant.archive === e.archive && existant.corbeille_le === e.corbeille_le) continue
-        const l = await this.ecrire(existant.id, e.type, charge, true)
+      const ex = this.element(e.id)
+      let id = ex && ex.type === e.type ? ex.id : parEmpreinte.get(empreinte(e.type, e.contenu))
+      if (!id) {
+        id = crypto.randomUUID()
+        parEmpreinte.set(empreinte(e.type, e.contenu), id)
+      }
+      cible.set(e.id, id)
+    }
+    let n = 0
+    const faits = new Set<string>()
+    for (const e of lot) {
+      const id = cible.get(e.id)!
+      if (faits.has(id)) continue
+      faits.add(id)
+      const contenu = structuredClone(e.contenu)
+      const liees = [...new Set((contenu.liees ?? []).map((x) => cible.get(x) ?? x))].filter((x) => x !== id)
+      if (liees.length) contenu.liees = liees
+      else delete contenu.liees
+      const existant = this.element(id)
+      const charge: Charge = { contenu, archive: e.archive, corbeille_le: e.corbeille_le, supprime: false }
+      if (existant) {
+        if (JSON.stringify(existant.contenu) === JSON.stringify(contenu) && existant.archive === e.archive && existant.corbeille_le === e.corbeille_le) continue
+        const l = await this.ecrire(id, e.type, charge, true)
         if (l) this.miseAJourMemoire(l, charge)
       } else {
-        if (empreintes.has(e.type + JSON.stringify(e.contenu))) continue
-        const l = await this.ecrire(crypto.randomUUID(), e.type, charge, false)
+        const l = await this.ecrire(id, e.type, charge, false)
         if (l) this.miseAJourMemoire(l, charge)
       }
-      empreintes.add(e.type + JSON.stringify(e.contenu))
       n++
     }
     this.signaler()
     this.synchroDiscrete()
     return n
+  }
+
+  /**
+   * Garde les liens réciproques : après la modification des fiches liées de `id` (de `avant` à
+   * `apres`), `id` est ajouté à la liste de chaque nouvelle fiche liée et retiré des anciennes.
+   */
+  async synchroniserLiens(id: string, avant: string[], apres: string[]): Promise<void> {
+    for (const autre of new Set([...avant, ...apres])) {
+      if (autre === id) continue
+      const o = this.element(autre)
+      if (!o) continue
+      const garder = apres.includes(autre)
+      const liens = new Set(o.contenu.liees ?? [])
+      if (garder === liens.has(id)) continue
+      if (garder) liens.add(id)
+      else liens.delete(id)
+      const contenu: Contenu = { ...o.contenu, liees: [...liens] }
+      if (!contenu.liees!.length) delete contenu.liees
+      await this.enregistrer({ id: autre, type: o.type, contenu }, false)
+    }
   }
 
   private async modifierEtat(id: string, f: (c: Charge) => Charge): Promise<void> {

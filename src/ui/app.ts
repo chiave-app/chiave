@@ -18,7 +18,7 @@ export type Ecran =
   | { nom: 'secours' }
   | { nom: 'liste' }
   | { nom: 'fiche'; id: string }
-  | { nom: 'edition'; id?: string; type?: string }
+  | { nom: 'edition'; id?: string; type?: string; lieA?: string }
   | { nom: 'generateur' }
   | { nom: 'sante' }
   | { nom: 'reglages' }

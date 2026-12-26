@@ -35,6 +35,22 @@ function champ(libelle: string, contenu: Node): HTMLElement {
   return h('div', { class: 'champ' }, h('span', { class: 'champ-libelle', text: libelle }), contenu)
 }
 
+/** Les fiches liées encore présentes (hors corbeille), triées par titre. */
+function fichesLiees(app: App, ids: string[] | undefined) {
+  const s = app.session!
+  return (ids ?? [])
+    .map((i) => s.element(i))
+    .filter((x): x is NonNullable<typeof x> => !!x && !x.corbeille_le)
+    .sort((a, b) => a.contenu.titre.localeCompare(b.contenu.titre, 'fr'))
+}
+
+/** Raccourcis de champs personnalisés courants. */
+const RACCOURCIS: { libelle: string; nom: string; masque: boolean; email?: boolean; surNom?: boolean; aide: string }[] = [
+  { libelle: 'Question secrète', nom: 'Question secrète : ', masque: true, surNom: true, aide: 'Réponse' },
+  { libelle: 'E-mail de récupération', nom: 'E-mail de récupération', masque: false, email: true, aide: 'adresse@exemple.fr' },
+  { libelle: 'Numéro client', nom: 'Numéro client', masque: false, aide: 'Numéro' },
+]
+
 // Consultation ---------------------------------------------------------------------------
 
 enregistrerEcran('fiche', async (app: App, e) => {
@@ -81,6 +97,22 @@ enregistrerEcran('fiche', async (app: App, e) => {
   }
   for (const p of c.perso) corps.append(champ(p.nom || 'Champ', p.masque ? valeurMasquee(p.valeur, p.nom) : valeurClaire(p.valeur, p.nom)))
   if (c.notes) corps.append(champ('Notes', valeurClaire(c.notes, 'Notes', true)))
+  const liees = fichesLiees(app, c.liees)
+  if (!el.corbeille_le || liees.length) {
+    corps.append(
+      champ(
+        'Fiches liées',
+        h(
+          'div',
+          { class: 'liees' },
+          ...liees.map((x) =>
+            h('button', { type: 'button', class: 'fiche-liee', onclick: () => app.aller({ nom: 'fiche', id: x.id }) }, avatar(x), h('span', { text: x.contenu.titre || 'Sans titre' }), h('span', { class: 'note', text: LIBELLES_TYPES[x.type] })),
+          ),
+          el.corbeille_le ? null : bouton('Créer une fiche liée', () => app.aller({ nom: 'edition', lieA: el.id }), { class: 'lien' }, 'plus'),
+        ),
+      ),
+    )
+  }
   const meta = h('dl', { class: 'meta' })
   meta.replaceChildren(
     ...([
@@ -170,7 +202,14 @@ enregistrerEcran('edition', (app: App, e) => {
   const existant = e.id ? s.element(e.id) : undefined
   let type: TypeElement = existant?.type ?? ((TYPES as readonly string[]).includes(e.type ?? '') ? (e.type as TypeElement) : 'identifiant')
   const c: Contenu = existant ? structuredClone(existant.contenu) : contenuVide()
-  const retour = existant ? ({ nom: 'fiche', id: existant.id } as const) : ({ nom: 'liste' } as const)
+  const parent = !existant && e.lieA ? s.element(e.lieA) : undefined
+  if (parent) {
+    c.liees = [parent.id]
+    c.dossier = parent.contenu.dossier
+  }
+  const lieesAvant = existant?.contenu.liees ?? []
+  let lieesEdit = new Set(c.liees ?? [])
+  const retour = existant ? ({ nom: 'fiche', id: existant.id } as const) : parent ? ({ nom: 'fiche', id: parent.id } as const) : ({ nom: 'liste' } as const)
 
   const form = h('form', { class: 'edition', novalidate: true })
   const titre = h('input', { type: 'text', value: c.titre, required: true, autocomplete: 'off', 'aria-label': 'Titre', autofocus: !existant })
@@ -191,9 +230,18 @@ enregistrerEcran('edition', (app: App, e) => {
     const l: HTMLElement = h('div', { class: 'ligne-url' }, i, boutonIcone('fermer', 'Retirer cette URL', (): void => l.remove()))
     urls.append(l)
   }
-  function ajouterPerso(p: ChampPerso = { nom: '', valeur: '', masque: false }) {
+  function ajouterPerso(p: ChampPerso = { nom: '', valeur: '', masque: false }, o: { aide?: string; email?: boolean; focus?: 'nom' | 'valeur' } = {}) {
     const nom = h('input', { type: 'text', value: p.nom, placeholder: 'Nom', 'aria-label': 'Nom du champ', class: 'perso-nom' })
-    const val = h('input', { type: p.masque ? 'password' : 'text', value: p.valeur, placeholder: 'Valeur', 'aria-label': 'Valeur du champ', class: 'perso-valeur', autocomplete: 'off' })
+    const val = h('input', {
+      type: p.masque ? 'password' : 'text',
+      value: p.valeur,
+      placeholder: o.aide ?? 'Valeur',
+      'aria-label': 'Valeur du champ',
+      class: 'perso-valeur',
+      autocomplete: 'off',
+      autocapitalize: o.email ? 'off' : undefined,
+      inputmode: o.email ? 'email' : undefined,
+    })
     const masque = h('input', { type: 'checkbox', checked: p.masque, class: 'perso-masque' })
     masque.addEventListener('change', () => (val.type = masque.checked ? 'password' : 'text'))
     const l: HTMLElement = h(
@@ -205,7 +253,48 @@ enregistrerEcran('edition', (app: App, e) => {
       boutonIcone('fermer', 'Retirer ce champ', (): void => l.remove()),
     )
     persos.append(l)
+    if (o.focus) {
+      const cible = o.focus === 'nom' ? nom : val
+      cible.focus()
+      cible.setSelectionRange?.(cible.value.length, cible.value.length)
+    }
   }
+
+  // Fiches liées (modifiables ici, liens réciproques gardés à l'enregistrement)
+  const zoneLiees = h('div', { class: 'liees' })
+  function dessinerLiees() {
+    const choix = s.elements
+      .filter((x) => !x.corbeille_le && x.id !== existant?.id && !lieesEdit.has(x.id))
+      .sort((a, b) => a.contenu.titre.localeCompare(b.contenu.titre, 'fr'))
+    const selecteur = h(
+      'select',
+      {
+        'aria-label': 'Lier une fiche existante',
+        onchange: (ev: Event) => {
+          const v = (ev.target as HTMLSelectElement).value
+          if (v) lieesEdit.add(v)
+          dessinerLiees()
+        },
+      },
+      h('option', { value: '', text: 'Lier une fiche existante…' }),
+      ...choix.map((x) => h('option', { value: x.id, text: `${x.contenu.titre || 'Sans titre'} (${LIBELLES_TYPES[x.type]})` })),
+    )
+    zoneLiees.replaceChildren(
+      ...fichesLiees(app, [...lieesEdit]).map((x) =>
+        h(
+          'div',
+          { class: 'ligne-liee' },
+          h('span', { text: `${x.contenu.titre || 'Sans titre'} · ${LIBELLES_TYPES[x.type]}` }),
+          boutonIcone('fermer', `Retirer le lien avec ${x.contenu.titre}`, (): void => {
+            lieesEdit.delete(x.id)
+            dessinerLiees()
+          }),
+        ),
+      ),
+      choix.length ? selecteur : '',
+    )
+  }
+  dessinerLiees()
 
   function dessinerChamps() {
     const anciennes = new Map([...entrees].map(([k, i]) => [k, i.value]))
@@ -289,14 +378,28 @@ enregistrerEcran('edition', (app: App, e) => {
   // Les 4 champs essentiels sont visibles ; le reste est replié (saisie rapide depuis un carnet).
   const plus = h(
     'details',
-    { class: 'plus-options', open: !!(c.notes || c.dossier || c.etiquettes.length || c.perso.length || (type !== 'identifiant' && type !== 'wifi')) },
+    { class: 'plus-options', open: !!(c.notes || c.dossier || c.etiquettes.length || c.perso.length || lieesEdit.size || (type !== 'identifiant' && type !== 'wifi')) },
     h('summary', { text: 'Plus d’options' }),
     h('label', {}, h('span', { text: 'Notes' }), notes),
     h('label', {}, h('span', { text: 'Dossier' }), dossier),
     datalist,
     h('label', {}, h('span', { text: 'Étiquettes (séparées par des virgules)' }), etiquettes),
     h('label', { class: 'case' }, favori, h('span', { text: 'Favori (affiché en haut de la liste)' })),
-    h('div', { class: 'bloc-perso' }, h('span', { class: 'champ-libelle', text: 'Champs personnalisés' }), persos, bouton('Ajouter un champ', () => ajouterPerso(), { class: 'lien' }, 'plus')),
+    h(
+      'div',
+      { class: 'bloc-perso' },
+      h('span', { class: 'champ-libelle', text: 'Champs personnalisés' }),
+      persos,
+      h(
+        'div',
+        { class: 'raccourcis' },
+        ...RACCOURCIS.map((r) =>
+          bouton(r.libelle, () => ajouterPerso({ nom: r.nom, valeur: '', masque: r.masque }, { aide: r.aide, email: r.email, focus: r.surNom ? 'nom' : 'valeur' }), { class: 'raccourci' }, 'plus'),
+        ),
+        bouton('Autre champ', () => ajouterPerso(undefined, { focus: 'nom' }), { class: 'raccourci' }, 'plus'),
+      ),
+    ),
+    h('div', { class: 'bloc-liees' }, h('span', { class: 'champ-libelle', text: 'Fiches liées' }), zoneLiees),
   )
 
   const enregistrer = h('button', { type: 'submit', class: 'principal large', text: 'Enregistrer' })
@@ -331,9 +434,13 @@ enregistrerEcran('edition', (app: App, e) => {
         masque: (l.querySelector('.perso-masque') as HTMLInputElement).checked,
       })).filter((p) => p.nom || p.valeur),
     }
+    const apres = [...lieesEdit].filter((i) => s.element(i))
+    if (apres.length) contenu.liees = apres
+    else delete contenu.liees
     enregistrer.disabled = true
     try {
       const r = await s.enregistrer({ id: existant?.id, type, contenu })
+      await s.synchroniserLiens(r.id, lieesAvant, apres)
       toast('Enregistré.')
       app.aller({ nom: 'fiche', id: r.id })
     } catch {
@@ -342,6 +449,7 @@ enregistrerEcran('edition', (app: App, e) => {
     }
   })
 
-  form.append(choixType ?? '', h('label', {}, h('span', { text: 'Titre' }), titre), zoneChamps, plus, erreur, enregistrer)
+  const infoParent = parent ? h('p', { class: 'info' }, icone('lien', 18), `Fiche liée à « ${parent.contenu.titre || 'Sans titre'} ».`) : ''
+  form.append(infoParent, choixType ?? '', h('label', {}, h('span', { text: 'Titre' }), titre), zoneChamps, plus, erreur, enregistrer)
   return h('section', {}, app.titre(existant ? 'Modifier' : 'Nouvel élément', retour), form)
 })
