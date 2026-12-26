@@ -488,6 +488,45 @@ test('service worker : un fichier modifié dans le cache n’est jamais servi', 
   await c.close()
 })
 
+test('raccourcis de champs et fiches liées réciproques', async () => {
+  await page.getByRole('button', { name: 'Ajouter un élément' }).click()
+  await page.getByLabel('Titre').fill('TEST Banque liée')
+  await page.getByText('Plus d’options').click()
+  await page.getByRole('button', { name: 'Question secrète' }).click()
+  // Le curseur est dans le nom : on complète la question, puis la réponse (masquée).
+  await page.keyboard.type('ville de naissance ?')
+  await page.getByLabel('Valeur du champ').last().fill('TEST-reponse')
+  assert.equal(await page.getByLabel('Valeur du champ').last().getAttribute('type'), 'password')
+  await page.getByRole('button', { name: 'E-mail de récupération' }).click()
+  await page.keyboard.type('recup@example.com')
+  await page.getByRole('button', { name: 'Numéro client' }).click()
+  await page.keyboard.type('TEST-12345')
+  await page.getByLabel('Notes').fill('TEST note libre')
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await page.getByRole('heading', { name: 'TEST Banque liée' }).waitFor()
+  await page.getByText('Question secrète : ville de naissance ?').waitFor()
+  assert.equal(await page.getByText('TEST-reponse').count(), 0)
+  await page.getByText('recup@example.com').waitFor()
+  await page.getByText('TEST-12345').waitFor()
+  // Fiche liée créée depuis la fiche : lien visible des deux côtés.
+  await page.getByRole('button', { name: 'Créer une fiche liée' }).click()
+  await page.getByText('Fiche liée à « TEST Banque liée ».').waitFor()
+  await page.getByLabel('Titre').fill('TEST Mail de secours')
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await page.getByRole('heading', { name: 'TEST Mail de secours' }).waitFor()
+  await page.locator('.fiche-liee', { hasText: 'TEST Banque liée' }).click()
+  await page.getByRole('heading', { name: 'TEST Banque liée' }).waitFor()
+  await page.locator('.fiche-liee', { hasText: 'TEST Mail de secours' }).waitFor()
+  // Retrait du lien depuis le formulaire : disparaît des deux côtés.
+  await page.getByRole('button', { name: 'Modifier' }).click()
+  await page.getByRole('button', { name: 'Retirer le lien avec TEST Mail de secours' }).click()
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await page.getByRole('heading', { name: 'TEST Banque liée' }).waitFor()
+  assert.equal(await page.locator('.fiche-liee').count(), 0)
+  await aller(page, 'Coffre')
+  await page.getByText('332 éléments').waitFor()
+})
+
 test('13 · affichage téléphone et ordinateur, thèmes clair et sombre', async () => {
   for (const [nom, vp] of [
     ['telephone', { width: 390, height: 844 }],

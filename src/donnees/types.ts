@@ -92,6 +92,8 @@ export interface Contenu {
   valeurs: Record<string, string>
   perso: ChampPerso[]
   mdpChangeLe?: string
+  /** Identifiants des fiches liées (liens réciproques, absents si aucun). */
+  liees?: string[]
 }
 
 /** Élément ouvert en mémoire pendant que le coffre est déverrouillé. */
@@ -191,5 +193,7 @@ export function normaliserContenu(c: Contenu): Contenu {
     perso,
   }
   if (typeof c.mdpChangeLe === 'string') r.mdpChangeLe = c.mdpChangeLe
+  const liees = liste(c.liees).filter((i) => /^[0-9a-f-]{36}$/i.test(i))
+  if (liees.length) r.liees = [...new Set(liees)]
   return r
 }
