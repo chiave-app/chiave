@@ -182,5 +182,5 @@ Après chaque déploiement, l'app affiche le bandeau « Une nouvelle version de 
 ## Feuille de route
 
 - **Bloc 1 (cette version) :** coffre complet, hors ligne, import, export, santé, sauvegarde.
-- **Bloc 2 :** pièces jointes chiffrées, et peut-être un code rapide par appareil (pas de biométrie, décision du 26.12.26). Voir `docs/specification_bloc2_21.12.26.md`.
+- **Bloc 2 :** pièces jointes chiffrées, et code rapide par appareil (pas de biométrie, décision du 26.12.26). Voir `docs/specification_bloc2_21.12.26.md`.
 - **Bloc 3 :** étude d'une extension de navigateur pour le remplissage. Voir `docs/specification_bloc3_21.12.26.md`.

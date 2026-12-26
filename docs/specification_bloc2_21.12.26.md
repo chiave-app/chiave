@@ -6,19 +6,19 @@ Décision déjà prise : les codes de double authentification (TOTP) **ne sont p
 ## 1. Objectifs
 
 1. **Pièces jointes chiffrées** (scan de carte d'identité, attestation, fichier de clé) liées à un élément.
-2. **Déverrouillage rapide sans biométrie**, seulement si Franck le retient (voir section 2).
+2. **Code rapide par appareil** (6 à 8 chiffres), sans biométrie (voir section 2).
 
 ## 2. Déverrouillage : pas de biométrie
 
 **Décision de Franck (26.12.26) : pas de Face ID, Touch ID ni Windows Hello, ni maintenant ni plus tard.** Le déverrouillage reste fondé sur ce que Franck mémorise.
 
-Alternative possible, à décider avant le développement :
+Alternative **retenue par Franck (26.12.26)** : le code rapide par appareil, décrit ci-dessous.
 
 - **Code rapide par appareil (6 à 8 chiffres)**, en plus du mot de passe maître. Après un déverrouillage complet, l'appareil garde la clé du coffre dans une enveloppe « appareil », chiffrée par une clé non exportable du navigateur (WebCrypto, stockée dans IndexedDB) combinée au code (Argon2id). Rien ne part sur le serveur. Garde-fous : 5 essais puis effacement de l'enveloppe et retour au mot de passe maître ; mot de passe maître redemandé tous les 14 jours (réglable 7 à 30) ; code désactivable et révocable depuis Réglages.
 - **Limite à documenter :** le compteur d'essais est appliqué par l'app ; quelqu'un qui dispose du téléphone déverrouillé et de compétences techniques pourrait le contourner et essayer toutes les combinaisons. Le code protège donc moins que le mot de passe maître : adapté aux comptes secondaires de la phase de test.
 - **Sans code rapide**, le confort passe par les réglages existants (délai de verrouillage, verrouillage en arrière-plan).
 
-Tests d'acceptation si le code rapide est retenu : activation après saisie du mot de passe maître ; déverrouillage par code ; 5 erreurs → enveloppe effacée ; rappel du mot de passe maître au bout du délai ; enveloppe absente du serveur et inutilisable sur un autre appareil ; relecture sécurité indépendante.
+Tests d'acceptation du code rapide : activation après saisie du mot de passe maître ; déverrouillage par code ; 5 erreurs → enveloppe effacée ; rappel du mot de passe maître au bout du délai ; enveloppe absente du serveur et inutilisable sur un autre appareil ; relecture sécurité indépendante.
 
 ## 3. Pièces jointes chiffrées
 
@@ -52,6 +52,6 @@ Objet Storage : chemin `<user_id>/<id>`, contenu chiffré par morceaux de 1 Mio 
 
 | Lot | Charge indicative |
 | --- | --- |
-| Code rapide par appareil, si retenu (enveloppe appareil + écrans) | 1 session |
+| Code rapide par appareil (enveloppe appareil + écrans) | 1 session |
 | Pièces jointes (chiffrement par morceaux, Storage, écrans) | 1 à 2 sessions |
 | Tests, relecture sécurité, documentation | 1 session |
